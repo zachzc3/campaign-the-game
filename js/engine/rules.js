@@ -1,0 +1,470 @@
+// Core game rules and mutations (pure state transitions)
+
+import { BOARD_SIZE, BOARD_TILES, CORNER_INDICES } from "../data/board.js";
+import { PROPERTY_MAP, getSetProperties } from "../data/properties.js";
+import { STATES } from "../data/states.js";
+import { NETWORKING_UPGRADE_COST, VICE_PRESIDENTS } from "../data/careers.js";
+import {
+  addLog,
+  calculatePlayerEV,
+  checkVictory,
+  drawCardId,
+  formatMoney,
+  getBuildCost,
+  getCardById,
+  getCurrentPlayer,
+  getNetworkingIncome,
+  getPlayerById,
+  getPropertyRent,
+  ownsFullSet,
+} from "./state.js";
+
+export function rollDice() {
+  const d1 = 1 + Math.floor(Math.random() * 6);
+  const d2 = 1 + Math.floor(Math.random() * 6);
+  return [d1, d2];
+}
+
+export function payToPot(state, player, amount, reason = "") {
+  const actual = Math.max(0, Math.min(amount, player.cash));
+  player.cash -= actual;
+  state.donorBallPot += actual;
+  addLog(
+    state,
+    `${player.name} pays ${formatMoney(actual)} to the Donor Ball pot${reason ? ` (${reason})` : ""}.`,
+    "money"
+  );
+  return actual;
+}
+
+export function sendToJail(state, player, reason = "Indicted!") {
+  player.position = CORNER_INDICES.jail;
+  player.inJail = true;
+  player.jailTurns = 0;
+  player.doublesStreak = 0;
+  addLog(state, `⚖️ ${player.name} is sent to Federal Detention (${reason}).`, "jail");
+}
+
+export function awardLapIfPassed(state, player, oldPos, newPos, forceAward = false) {
+  if (forceAward || newPos < oldPos) {
+    player.laps += 1;
+    const income = getNetworkingIncome(player);
+    player.cash += income;
+    addLog(
+      state,
+      `💵 ${player.name} completes FEC Quarter #${player.laps} and collects ${formatMoney(income)} (Networking Lv.${player.networking}).`,
+      "money"
+    );
+    if (player.laps >= 3 && !player.vpChosen && !player.vpPromptShown && state.availableVPs.length > 0) {
+      player.vpPromptShown = true;
+      return "vp_unlocked";
+    }
+  }
+  return null;
+}
+
+export function buyProperty(state, playerId, propertyId) {
+  const player = getPlayerById(state, playerId);
+  const prop = PROPERTY_MAP[propertyId];
+  const slot = state.ownership[propertyId];
+  if (!player || !prop || !slot || slot.ownerId) {
+    return { ok: false, error: "Property unavailable." };
+  }
+  if (player.cash < prop.cost) {
+    return { ok: false, error: "Insufficient funds." };
+  }
+  const prevEV = calculatePlayerEV(state, playerId).ev;
+  player.cash -= prop.cost;
+  slot.ownerId = playerId;
+
+  const after = calculatePlayerEV(state, playerId);
+  const gainedEV = after.ev - prevEV;
+  addLog(state, `🏛️ ${player.name} secures ${prop.name} for ${formatMoney(prop.cost)}.`, "property");
+  if (gainedEV > 0) {
+    const st = STATES[prop.state];
+    state.lastCapturedState = { code: prop.state, name: st.name, ev: st.ev, playerName: player.name, color: player.color };
+    addLog(
+      state,
+      `⭐ ${player.name} WINS ${st.name} (+${st.ev} EV)! Total: ${after.ev} / ${state.targetEV} EV.`,
+      "state_win"
+    );
+  }
+  if (ownsFullSet(state, playerId, prop.setId)) {
+    addLog(state, `🎨 ${player.name} now controls the entire ${prop.setId.toUpperCase()} property set!`, "set_win");
+  }
+  checkVictory(state);
+  return { ok: true, gainedEV, newEV: after.ev };
+}
+
+export function canBuildOnProperty(state, playerId, propertyId) {
+  const player = getPlayerById(state, playerId);
+  const prop = PROPERTY_MAP[propertyId];
+  const slot = state.ownership[propertyId];
+  if (!player || !prop || !slot) return { ok: false, reason: "Invalid property." };
+  if (slot.ownerId !== playerId) return { ok: false, reason: "You don't own this property." };
+  if (!ownsFullSet(state, playerId, prop.setId)) return { ok: false, reason: "Must own entire property set." };
+  if (slot.hasHQ) return { ok: false, reason: "Campaign HQ already built." };
+
+  // Per Campaign_ The Game.pptx: must currently occupy a space in that set OR any corner tile!
+  const currentTile = BOARD_TILES[player.position];
+  const onCorner = currentTile.type === "corner";
+  const onThisSet =
+    currentTile.type === "property" && PROPERTY_MAP[currentTile.propertyId].setId === prop.setId;
+  if (!onCorner && !onThisSet) {
+    return { ok: false, reason: "Stand on this property set or any corner tile to build." };
+  }
+
+  const isHQ = slot.centers >= 4;
+  const cost = getBuildCost(state, playerId, propertyId, isHQ);
+  if (player.cash < cost) return { ok: false, reason: `Need ${formatMoney(cost)}.` };
+
+  return { ok: true, isHQ, cost };
+}
+
+export function buildStructure(state, playerId, propertyId) {
+  const check = canBuildOnProperty(state, playerId, propertyId);
+  if (!check.ok) return check;
+  const player = getPlayerById(state, playerId);
+  const prop = PROPERTY_MAP[propertyId];
+  const slot = state.ownership[propertyId];
+  player.cash -= check.cost;
+  if (check.isHQ) {
+    slot.hasHQ = true;
+    addLog(state, `🏢 ${player.name} builds a Campaign HQ on ${prop.name} for ${formatMoney(check.cost)}!`, "build");
+  } else {
+    slot.centers += 1;
+    addLog(
+      state,
+      `🏗️ ${player.name} builds Campaign Center #${slot.centers} on ${prop.name} for ${formatMoney(check.cost)}.`,
+      "build"
+    );
+  }
+  return { ok: true, isHQ: check.isHQ, cost: check.cost };
+}
+
+export function upgradeNetworking(state, playerId) {
+  const player = getPlayerById(state, playerId);
+  if (!player) return { ok: false, reason: "Invalid player." };
+  if (player.laps < 1) {
+    return { ok: false, reason: "Complete your first FEC Quarter lap before upgrading Networking." };
+  }
+  if (player.networking >= 3) {
+    return { ok: false, reason: "Already at max Networking Level (3)." };
+  }
+  const cost = NETWORKING_UPGRADE_COST[player.networking];
+  if (player.cash < cost) {
+    return { ok: false, reason: `Need ${formatMoney(cost)}.` };
+  }
+  player.cash -= cost;
+  player.networking += 1;
+  addLog(
+    state,
+    `📈 ${player.name} upgrades Networking to Level ${player.networking} (${formatMoney(getNetworkingIncome(player))}/lap) for ${formatMoney(cost)}!`,
+    "upgrade"
+  );
+  return { ok: true };
+}
+
+export function chooseVicePresident(state, playerId, vpId) {
+  const player = getPlayerById(state, playerId);
+  const vp = VICE_PRESIDENTS.find((v) => v.id === vpId);
+  if (!player || !vp || player.vpChosen || !state.availableVPs.includes(vpId)) {
+    return { ok: false, reason: "VP unavailable." };
+  }
+  player.vpId = vpId;
+  player.vpChosen = true;
+  state.availableVPs = state.availableVPs.filter((id) => id !== vpId);
+
+  switch (vpId) {
+    case "vp_senator":
+      player.cash += 100;
+      break;
+    case "vp_representative":
+      player.tradePermits += 2;
+      player.cash += 40;
+      break;
+    case "vp_tech_mogul":
+      if (player.networking < 3) player.networking += 1;
+      else player.cash += 150;
+      break;
+    case "vp_public_organizer":
+      player.protestCards += 1;
+      break;
+    case "vp_populist":
+      applyInstantCardEffect(state, player, { drawSpecial: 2 });
+      break;
+    case "vp_military_leader":
+      player.hasMilitaryVP = true;
+      player.unplacedMilitaryBases += 2;
+      break;
+    case "vp_governor":
+      player.vpDiscountBuild = true;
+      break;
+    case "vp_civil_rights":
+      player.approval += 6;
+      player.cash += 50;
+      break;
+  }
+
+  addLog(state, `🤝 ${player.name} taps ${vp.name} as running mate! (${vp.summary})`, "vp");
+  return { ok: true };
+}
+
+export function placeMilitaryBase(state, playerId, propertyId) {
+  const player = getPlayerById(state, playerId);
+  const slot = state.ownership[propertyId];
+  if (!player || !slot || player.unplacedMilitaryBases <= 0) return { ok: false };
+  if (slot.militaryBase) return { ok: false, reason: "Already has a military base." };
+  slot.militaryBase = true;
+  player.unplacedMilitaryBases -= 1;
+  addLog(state, `🎖️ ${player.name} stations a Military Base at ${PROPERTY_MAP[propertyId].name} (+10% rent).`, "special");
+  return { ok: true };
+}
+
+export function sellMilitaryBase(state, playerId, propertyId) {
+  const player = getPlayerById(state, playerId);
+  const slot = state.ownership[propertyId];
+  if (!player || !slot || slot.ownerId !== playerId || !slot.militaryBase) return { ok: false };
+  slot.militaryBase = false;
+  player.cash += 100;
+  addLog(state, `🎖️ ${player.name} decommissions the Military Base on ${PROPERTY_MAP[propertyId].name} for $100M.`, "money");
+  return { ok: true };
+}
+
+export function useInspireCard(state, playerId) {
+  const player = getPlayerById(state, playerId);
+  if (!player || player.inspireCards <= 0) return { ok: false };
+  player.inspireCards -= 1;
+  player.approval += 4;
+  player.cash += 75;
+  addLog(state, `✊ ${player.name} plays INSPIRE! +4 Public Approval and +$75M grassroots surge!`, "special");
+  return { ok: true };
+}
+
+export function applyInstantCardEffect(state, player, effect) {
+  if (!effect) return;
+  if (effect.cash) {
+    player.cash += effect.cash;
+    addLog(state, `${player.name} receives ${formatMoney(effect.cash)}.`, "money");
+  }
+  if (effect.cashToPot) {
+    payToPot(state, player, effect.cashToPot);
+  }
+  if (effect.approval) {
+    player.approval += effect.approval;
+    const sign = effect.approval > 0 ? "+" : "";
+    addLog(state, `${player.name} Public Approval ${sign}${effect.approval} (now ${player.approval}).`, "approval");
+  }
+  if (effect.tradePermits) {
+    player.tradePermits += effect.tradePermits;
+    addLog(state, `${player.name} gains +${effect.tradePermits} Trade Permit(s).`, "special");
+  }
+  if (effect.militaryBases) {
+    player.unplacedMilitaryBases += effect.militaryBases;
+    addLog(state, `${player.name} gains ${effect.militaryBases} Military Base(s) to place!`, "special");
+  }
+  if (effect.skipTurns) {
+    player.skipTurns += effect.skipTurns;
+    addLog(state, `${player.name} will lose ${effect.skipTurns} turn(s).`, "jail");
+  }
+  if (effect.goToJail) {
+    sendToJail(state, player, "Card Event");
+  }
+  if (effect.upgradeNetworkingFree) {
+    if (player.networking < 3) {
+      player.networking += 1;
+      addLog(state, `${player.name} upgrades Networking to Level ${player.networking} for free!`, "upgrade");
+    } else {
+      player.cash += 150;
+      addLog(state, `${player.name} is already max Networking — receives $150M instead!`, "money");
+    }
+  }
+  if (effect.stealFromOthers) {
+    const amt = effect.stealFromOthers;
+    for (const opp of state.players) {
+      if (opp.id === player.id) continue;
+      const paid = Math.min(amt, opp.cash);
+      opp.cash -= paid;
+      const toPlayer = Math.ceil(paid / 2);
+      const toPot = paid - toPlayer;
+      player.cash += toPlayer;
+      state.donorBallPot += toPot;
+    }
+    addLog(state, `${player.name} triggers an Opposition Audit on all rivals!`, "special");
+  }
+  if (effect.moveToCorner === "donor") {
+    player.position = CORNER_INDICES.donor;
+    const pot = state.donorBallPot;
+    player.cash += pot;
+    state.donorBallPot = 200;
+    addLog(state, `🎉 ${player.name} flies to the Donor Ball and collects ${formatMoney(pot)}! Pot replenished to $200M.`, "money");
+  }
+  if (effect.moveToCorner === "fec") {
+    const oldPos = player.position;
+    player.position = CORNER_INDICES.fec;
+    awardLapIfPassed(state, player, oldPos, 0, true);
+  }
+  if (effect.drawSpecial) {
+    for (let i = 0; i < effect.drawSpecial; i++) {
+      const cid = drawCardId(state, "special");
+      const card = getCardById("special", cid);
+      if (!card) continue;
+      if (card.kind === "protest") player.protestCards += 1;
+      else if (card.kind === "pardon") player.pardonCards += 1;
+      else applyInstantCardEffect(state, player, card.effect);
+      addLog(state, `✨ ${player.name} draws Special Ability: ${card.name} — ${card.text}`, "special");
+    }
+  }
+}
+
+export function executeTrade(state, fromId, toId, giveProps, receiveProps, cashDelta) {
+  // cashDelta > 0 means fromId pays cashDelta to toId; < 0 means toId pays |cashDelta| to fromId
+  const from = getPlayerById(state, fromId);
+  const to = getPlayerById(state, toId);
+  if (!from || !to || fromId === toId) return { ok: false, error: "Invalid trade partners." };
+  if (from.tradedThisTurn) return { ok: false, error: "You already traded this turn (max 1 per turn)." };
+  if (from.tradePermits <= 0 || to.tradePermits <= 0) {
+    return { ok: false, error: "Both players need a Trade Permit." };
+  }
+  const totalProps = giveProps.length + receiveProps.length;
+  if (totalProps > 5) {
+    return { ok: false, error: "Rule limit: no more than 5 properties may change hands in a trade." };
+  }
+  if (Math.abs(cashDelta) > 1000) {
+    return { ok: false, error: "Rule limit: cash in a trade cannot exceed $1B." };
+  }
+  if (cashDelta > 0 && from.cash < cashDelta) return { ok: false, error: `${from.name} lacks cash.` };
+  if (cashDelta < 0 && to.cash < -cashDelta) return { ok: false, error: `${to.name} lacks cash.` };
+
+  for (const pid of giveProps) {
+    if (state.ownership[pid]?.ownerId !== fromId) return { ok: false, error: "Invalid offered property." };
+  }
+  for (const pid of receiveProps) {
+    if (state.ownership[pid]?.ownerId !== toId) return { ok: false, error: "Invalid requested property." };
+  }
+
+  from.tradePermits -= 1;
+  to.tradePermits -= 1;
+  from.tradedThisTurn = true;
+
+  from.cash -= cashDelta;
+  to.cash += cashDelta;
+  for (const pid of giveProps) state.ownership[pid].ownerId = toId;
+  for (const pid of receiveProps) state.ownership[pid].ownerId = fromId;
+
+  addLog(
+    state,
+    `🤝 TRADE: ${from.name} ↔ ${to.name} (${giveProps.length} for ${receiveProps.length} properties, cash ${cashDelta >= 0 ? `${from.name} pays ${formatMoney(cashDelta)}` : `${to.name} pays ${formatMoney(-cashDelta)}`}).`,
+    "trade"
+  );
+  checkVictory(state);
+  return { ok: true };
+}
+
+export function resolveLanding(state, player) {
+  const tile = BOARD_TILES[player.position];
+  if (tile.type === "corner") {
+    if (tile.corner === "donor") {
+      const pot = state.donorBallPot;
+      player.cash += pot;
+      state.donorBallPot = 200;
+      addLog(state, `🎉 ${player.name} lands on DONOR BALL and collects ${formatMoney(pot)}! Banker refills pot to $200M.`, "money");
+      return { kind: "info", title: "Donor Ball!", text: `You collected ${formatMoney(pot)} from the Donor Ball pile! Banker replenishes it with $200M.` };
+    }
+    if (tile.corner === "audit") {
+      const fee = player.approval >= 5 ? 40 : player.approval >= 0 ? 70 : 100;
+      return {
+        kind: "audit",
+        title: "FEC Audit",
+        text: `Compliance auditors review your books. Based on your approval (${player.approval}), the assessment is ${formatMoney(fee)} to the Donor Ball pot.`,
+        fee,
+      };
+    }
+    if (tile.corner === "fec") {
+      return { kind: "info", title: "FEC Quarter", text: "You're at headquarters! You may also build on any property set you own." };
+    }
+    if (tile.corner === "jail") {
+      return { kind: "info", title: "Just Visiting Jail", text: "Visiting Federal Detention — you can also build on any owned property set." };
+    }
+  }
+
+  if (tile.type === "property") {
+    const prop = PROPERTY_MAP[tile.propertyId];
+    const slot = state.ownership[tile.propertyId];
+    if (!slot.ownerId) {
+      return { kind: "buy_property", propertyId: tile.propertyId, prop };
+    }
+    if (slot.ownerId === player.id) {
+      const canBuildAny = getSetProperties(prop.setId).some((p) => canBuildOnProperty(state, player.id, p.id).ok);
+      return {
+        kind: "own_property",
+        propertyId: tile.propertyId,
+        prop,
+        canBuildAny,
+      };
+    }
+    const owner = getPlayerById(state, slot.ownerId);
+    const rent = getPropertyRent(state, tile.propertyId);
+    return {
+      kind: "pay_rent",
+      propertyId: tile.propertyId,
+      prop,
+      ownerId: owner.id,
+      ownerName: owner.name,
+      rent,
+      hasMilitaryBase: slot.militaryBase,
+    };
+  }
+
+  if (tile.type === "leak") {
+    const cardId = drawCardId(state, "leaks");
+    const card = getCardById("leaks", cardId);
+    return { kind: "leak", card };
+  }
+
+  if (tile.type === "october") {
+    const cardId = drawCardId(state, "october");
+    const card = getCardById("october", cardId);
+    return { kind: "october", card };
+  }
+
+  if (tile.type === "special") {
+    const cardId = drawCardId(state, "special");
+    const card = getCardById("special", cardId);
+    return { kind: "special", card };
+  }
+
+  return { kind: "info", title: tile.label, text: tile.fullName };
+}
+
+export function advanceTurn(state) {
+  if (state.phase === "ended") return;
+  const current = getCurrentPlayer(state);
+  current.tradedThisTurn = false;
+  current.doublesStreak = 0;
+
+  // Check if current gets another turn via doubles (handled by caller setting rolledThisTurn=false)
+  let nextIdx = (state.turnIndex + 1) % state.players.length;
+  if (nextIdx === 0) state.round += 1;
+  state.turnIndex = nextIdx;
+  state.rolledThisTurn = false;
+  state.pendingEvent = null;
+  state.phase = "rolling";
+  state.turnCount += 1;
+
+  // Handle skipTurns automatically
+  const nextPlayer = getCurrentPlayer(state);
+  if (nextPlayer.skipTurns > 0) {
+    nextPlayer.skipTurns -= 1;
+    addLog(state, `⏭️ ${nextPlayer.name} loses this turn due to a prior penalty.`, "jail");
+    advanceTurn(state);
+  }
+}
+
+export function movePlayerBy(state, player, steps) {
+  const oldPos = player.position;
+  const newPos = (oldPos + steps) % BOARD_SIZE;
+  player.position = newPos;
+  const vpEvent = awardLapIfPassed(state, player, oldPos, newPos, false);
+  return { oldPos, newPos, vpEvent };
+}
