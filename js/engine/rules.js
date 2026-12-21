@@ -13,10 +13,13 @@ import {
   getBuildCost,
   getCardById,
   getCurrentPlayer,
+  getMortgageValue,
   getNetworkingIncome,
   getPlayerById,
   getPropertyRent,
+  getUnmortgageCost,
   ownsFullSet,
+  recordEvSnapshot,
 } from "./state.js";
 
 export function rollDice() {
@@ -63,26 +66,36 @@ export function awardLapIfPassed(state, player, oldPos, newPos, forceAward = fal
   return null;
 }
 
-export function buyProperty(state, playerId, propertyId) {
+export function buyProperty(state, playerId, propertyId, customPrice = null) {
   const player = getPlayerById(state, playerId);
   const prop = PROPERTY_MAP[propertyId];
   const slot = state.ownership[propertyId];
   if (!player || !prop || !slot || slot.ownerId) {
     return { ok: false, error: "Property unavailable." };
   }
-  if (player.cash < prop.cost) {
+  const price = customPrice !== null ? customPrice : prop.cost;
+  if (player.cash < price) {
     return { ok: false, error: "Insufficient funds." };
   }
   const prevEV = calculatePlayerEV(state, playerId).ev;
-  player.cash -= prop.cost;
+  player.cash -= price;
   slot.ownerId = playerId;
+  slot.mortgaged = false;
 
   const after = calculatePlayerEV(state, playerId);
   const gainedEV = after.ev - prevEV;
-  addLog(state, `🏛️ ${player.name} secures ${prop.name} for ${formatMoney(prop.cost)}.`, "property");
+  addLog(state, `🏛️ ${player.name} secures ${prop.name} for ${formatMoney(price)}.`, "property");
   if (gainedEV > 0) {
     const st = STATES[prop.state];
-    state.lastCapturedState = { code: prop.state, name: st.name, ev: st.ev, playerName: player.name, color: player.color };
+    if (player.stats) player.stats.statesCaptured += 1;
+    state.lastCapturedState = {
+      code: prop.state,
+      name: st.name,
+      ev: st.ev,
+      playerName: player.name,
+      color: player.color,
+      timestamp: Date.now(),
+    };
     addLog(
       state,
       `⭐ ${player.name} WINS ${st.name} (+${st.ev} EV)! Total: ${after.ev} / ${state.targetEV} EV.`,
@@ -92,8 +105,77 @@ export function buyProperty(state, playerId, propertyId) {
   if (ownsFullSet(state, playerId, prop.setId)) {
     addLog(state, `🎨 ${player.name} now controls the entire ${prop.setId.toUpperCase()} property set!`, "set_win");
   }
+  recordEvSnapshot(state);
   checkVictory(state);
   return { ok: true, gainedEV, newEV: after.ev };
+}
+
+export function awardAuction(state, winnerId, propertyId, bidAmount) {
+  const res = buyProperty(state, winnerId, propertyId, bidAmount);
+  if (res.ok) {
+    const player = getPlayerById(state, winnerId);
+    if (player?.stats) player.stats.auctionsWon += 1;
+    addLog(state, `🔨 AUCTION: ${player.name} wins ${PROPERTY_MAP[propertyId].name} for ${formatMoney(bidAmount)}!`, "property");
+  }
+  return res;
+}
+
+export function mortgageProperty(state, playerId, propertyId) {
+  const player = getPlayerById(state, playerId);
+  const slot = state.ownership[propertyId];
+  const prop = PROPERTY_MAP[propertyId];
+  if (!player || !slot || !prop || slot.ownerId !== playerId) {
+    return { ok: false, reason: "You don't own this property." };
+  }
+  if (slot.mortgaged) return { ok: false, reason: "Already mortgaged." };
+  if (slot.centers > 0 || slot.hasHQ) {
+    return { ok: false, reason: "Sell Campaign Centers/HQ before mortgaging." };
+  }
+  const value = getMortgageValue(propertyId);
+  slot.mortgaged = true;
+  player.cash += value;
+  addLog(state, `🏦 ${player.name} mortgages ${prop.name} for ${formatMoney(value)}.`, "money");
+  return { ok: true, value };
+}
+
+export function unmortgageProperty(state, playerId, propertyId) {
+  const player = getPlayerById(state, playerId);
+  const slot = state.ownership[propertyId];
+  const prop = PROPERTY_MAP[propertyId];
+  if (!player || !slot || !prop || slot.ownerId !== playerId) {
+    return { ok: false, reason: "You don't own this property." };
+  }
+  if (!slot.mortgaged) return { ok: false, reason: "Not mortgaged." };
+  const cost = getUnmortgageCost(propertyId);
+  if (player.cash < cost) return { ok: false, reason: `Need ${formatMoney(cost)}.` };
+  slot.mortgaged = false;
+  player.cash -= cost;
+  addLog(state, `🏦 ${player.name} unmortgages ${prop.name} for ${formatMoney(cost)}.`, "money");
+  return { ok: true, cost };
+}
+
+export function sellStructure(state, playerId, propertyId) {
+  const player = getPlayerById(state, playerId);
+  const slot = state.ownership[propertyId];
+  const prop = PROPERTY_MAP[propertyId];
+  if (!player || !slot || !prop || slot.ownerId !== playerId) {
+    return { ok: false, reason: "You don't own this property." };
+  }
+  if (slot.hasHQ) {
+    const refund = Math.round(prop.hqCost * 0.5);
+    slot.hasHQ = false;
+    player.cash += refund;
+    addLog(state, `🏗️ ${player.name} sells Campaign HQ on ${prop.name} for ${formatMoney(refund)}.`, "money");
+    return { ok: true, refund };
+  }
+  if (slot.centers > 0) {
+    const refund = Math.round(prop.centerCost * 0.5);
+    slot.centers -= 1;
+    player.cash += refund;
+    addLog(state, `🏗️ ${player.name} sells a Campaign Center on ${prop.name} for ${formatMoney(refund)}.`, "money");
+    return { ok: true, refund };
+  }
+  return { ok: false, reason: "No buildings to sell." };
 }
 
 export function canBuildOnProperty(state, playerId, propertyId) {
@@ -102,10 +184,10 @@ export function canBuildOnProperty(state, playerId, propertyId) {
   const slot = state.ownership[propertyId];
   if (!player || !prop || !slot) return { ok: false, reason: "Invalid property." };
   if (slot.ownerId !== playerId) return { ok: false, reason: "You don't own this property." };
+  if (slot.mortgaged) return { ok: false, reason: "Unmortgage before building." };
   if (!ownsFullSet(state, playerId, prop.setId)) return { ok: false, reason: "Must own entire property set." };
   if (slot.hasHQ) return { ok: false, reason: "Campaign HQ already built." };
 
-  // Per Campaign_ The Game.pptx: must currently occupy a space in that set OR any corner tile!
   const currentTile = BOARD_TILES[player.position];
   const onCorner = currentTile.type === "corner";
   const onThisSet =
@@ -128,6 +210,7 @@ export function buildStructure(state, playerId, propertyId) {
   const prop = PROPERTY_MAP[propertyId];
   const slot = state.ownership[propertyId];
   player.cash -= check.cost;
+  if (player.stats) player.stats.buildingsBuilt += 1;
   if (check.isHQ) {
     slot.hasHQ = true;
     addLog(state, `🏢 ${player.name} builds a Campaign HQ on ${prop.name} for ${formatMoney(check.cost)}!`, "build");
@@ -318,7 +401,6 @@ export function applyInstantCardEffect(state, player, effect) {
 }
 
 export function executeTrade(state, fromId, toId, giveProps, receiveProps, cashDelta) {
-  // cashDelta > 0 means fromId pays cashDelta to toId; < 0 means toId pays |cashDelta| to fromId
   const from = getPlayerById(state, fromId);
   const to = getPlayerById(state, toId);
   if (!from || !to || fromId === toId) return { ok: false, error: "Invalid trade partners." };
@@ -346,6 +428,8 @@ export function executeTrade(state, fromId, toId, giveProps, receiveProps, cashD
   from.tradePermits -= 1;
   to.tradePermits -= 1;
   from.tradedThisTurn = true;
+  if (from.stats) from.stats.tradesCompleted += 1;
+  if (to.stats) to.stats.tradesCompleted += 1;
 
   from.cash -= cashDelta;
   to.cash += cashDelta;
@@ -357,6 +441,7 @@ export function executeTrade(state, fromId, toId, giveProps, receiveProps, cashD
     `🤝 TRADE: ${from.name} ↔ ${to.name} (${giveProps.length} for ${receiveProps.length} properties, cash ${cashDelta >= 0 ? `${from.name} pays ${formatMoney(cashDelta)}` : `${to.name} pays ${formatMoney(-cashDelta)}`}).`,
     "trade"
   );
+  recordEvSnapshot(state);
   checkVictory(state);
   return { ok: true };
 }
@@ -404,6 +489,13 @@ export function resolveLanding(state, player) {
       };
     }
     const owner = getPlayerById(state, slot.ownerId);
+    if (slot.mortgaged) {
+      return {
+        kind: "info",
+        title: `${prop.name} (Mortgaged)`,
+        text: `${owner.name} has mortgaged this endorsement — no campaign fee is owed!`,
+      };
+    }
     const rent = getPropertyRent(state, tile.propertyId);
     return {
       kind: "pay_rent",
@@ -443,16 +535,18 @@ export function advanceTurn(state) {
   current.tradedThisTurn = false;
   current.doublesStreak = 0;
 
-  // Check if current gets another turn via doubles (handled by caller setting rolledThisTurn=false)
   let nextIdx = (state.turnIndex + 1) % state.players.length;
-  if (nextIdx === 0) state.round += 1;
+  if (nextIdx === 0) {
+    state.round += 1;
+    recordEvSnapshot(state);
+  }
   state.turnIndex = nextIdx;
   state.rolledThisTurn = false;
   state.pendingEvent = null;
   state.phase = "rolling";
   state.turnCount += 1;
+  if (state.aiTradeCooldown > 0) state.aiTradeCooldown -= 1;
 
-  // Handle skipTurns automatically
   const nextPlayer = getCurrentPlayer(state);
   if (nextPlayer.skipTurns > 0) {
     nextPlayer.skipTurns -= 1;

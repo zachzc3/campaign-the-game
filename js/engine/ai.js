@@ -1,33 +1,60 @@
-// Smart AI candidate decision-making
+// Smart AI candidate decision-making (scales by difficulty: casual / competitive / cutthroat)
 
-import { BOARD_TILES } from "../data/board.js";
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
-import { NETWORKING_UPGRADE_COST, VICE_PRESIDENTS } from "../data/careers.js";
-import { calculatePlayerEV, getBuildCost, getStateControl, ownsFullSet } from "./state.js";
-import { buildStructure, canBuildOnProperty, upgradeNetworking } from "./rules.js";
+import { NETWORKING_UPGRADE_COST } from "../data/careers.js";
+import { getPlayerProperties, getStateControl } from "./state.js";
+import { buildStructure, canBuildOnProperty, mortgageProperty, sellStructure, upgradeNetworking } from "./rules.js";
+
+function diffProfile(state) {
+  const d = state.options?.aiDifficulty || "competitive";
+  if (d === "casual") {
+    return { buffer: 220, auctionMult: 0.9, tradeAccept: 1.08, tradeProposeChance: 0.12 };
+  }
+  if (d === "cutthroat") {
+    return { buffer: 60, auctionMult: 1.3, tradeAccept: 0.92, tradeProposeChance: 0.35 };
+  }
+  return { buffer: 120, auctionMult: 1.12, tradeAccept: 0.97, tradeProposeChance: 0.22 };
+}
 
 export function aiShouldBuyProperty(state, player, propertyId) {
   const prop = PROPERTY_MAP[propertyId];
   if (!prop || player.cash < prop.cost) return false;
+  const prof = diffProfile(state);
 
-  // Always buy if it completes a state!
   const stateProps = getStateProperties(prop.state);
   const ownedInState = stateProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
   if (ownedInState + 1 === stateProps.length) return true;
 
-  // Always buy if it completes a color set!
   const setProps = getSetProperties(prop.setId);
   const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
   if (ownedInSet + 1 === setProps.length && player.cash >= prop.cost + 40) return true;
 
-  // Otherwise buy if we keep at least a $120M buffer (or early game)
-  return player.cash - prop.cost >= 120 || state.round <= 4;
+  return player.cash - prop.cost >= prof.buffer || state.round <= 4;
+}
+
+export function aiAuctionBid(state, player, propertyId, currentBid) {
+  const prop = PROPERTY_MAP[propertyId];
+  if (!prop) return null;
+  const prof = diffProfile(state);
+
+  let maxBid = prop.cost * prof.auctionMult;
+  const stateProps = getStateProperties(prop.state);
+  const ownedInState = stateProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
+  if (ownedInState + 1 === stateProps.length) maxBid *= 1.35;
+
+  const setProps = getSetProperties(prop.setId);
+  const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
+  if (ownedInSet + 1 === setProps.length) maxBid *= 1.25;
+
+  maxBid = Math.min(Math.floor(maxBid), player.cash - 40);
+  const nextBid = currentBid + 10;
+  if (nextBid <= maxBid) return nextBid;
+  return null;
 }
 
 export function aiChooseGovernor(state, player) {
   const govs = PROPERTIES.filter((p) => p.role === "governor" && !state.ownership[p.id].ownerId && player.cash >= p.cost);
   if (govs.length === 0) return null;
-  // Prefer high-EV single-property states (SC 9, AL 9, LA 8, KY 8, OR 7, OK 7) or CA/FL/TX
   const preferred = ["sc_gov", "al_gov", "la_gov", "ky_gov", "ok_gov", "or_gov", "ca_gov"];
   for (const id of preferred) {
     if (govs.some((g) => g.id === id)) return id;
@@ -37,7 +64,6 @@ export function aiChooseGovernor(state, player) {
 
 export function aiChooseMilitaryBaseTargets(state, player, count) {
   const candidates = PROPERTIES.filter((p) => !state.ownership[p.id].militaryBase);
-  // Prioritize CA, TX, NY, FL
   candidates.sort((a, b) => b.cost - a.cost);
   return candidates.slice(0, count).map((p) => p.id);
 }
@@ -51,7 +77,7 @@ export function aiShouldAcceptOctober(state, player, card) {
 }
 
 export function aiShouldUseProtestForRent(player, rent) {
-  return player.protestCards > 0 && rent >= 120;
+  return player.protestCards > 0 && rent >= 110;
 }
 
 export function aiShouldUseProtestForBadCard(player, kind, card) {
@@ -61,21 +87,41 @@ export function aiShouldUseProtestForBadCard(player, kind, card) {
   return false;
 }
 
+export function aiTryEmergencyFunds(state, player, needed) {
+  if (player.cash >= needed) return;
+  const props = getPlayerProperties(state, player.id);
+
+  // First mortgage unbuilt non-completed-state properties
+  for (const prop of props) {
+    if (player.cash >= needed) return;
+    const slot = state.ownership[prop.id];
+    if (!slot.mortgaged && slot.centers === 0 && !slot.hasHQ) {
+      mortgageProperty(state, player.id, prop.id);
+    }
+  }
+  // Then sell buildings if still short
+  for (const prop of props) {
+    while (player.cash < needed && (state.ownership[prop.id].hasHQ || state.ownership[prop.id].centers > 0)) {
+      const res = sellStructure(state, player.id, prop.id);
+      if (!res.ok) break;
+    }
+  }
+}
+
 export function aiDoPostMoveActions(state, player) {
-  // 1. Upgrade networking if flush
+  const prof = diffProfile(state);
   if (player.laps >= 1 && player.networking < 3) {
     const cost = NETWORKING_UPGRADE_COST[player.networking];
-    if (player.cash >= cost + 300) {
+    if (player.cash >= cost + prof.buffer + 150) {
       upgradeNetworking(state, player.id);
     }
   }
 
-  // 2. Build Campaign Centers / HQ if standing on a complete set or corner
   for (const prop of PROPERTIES) {
     const check = canBuildOnProperty(state, player.id, prop.id);
-    if (check.ok && player.cash >= check.cost + 200) {
+    if (check.ok && player.cash >= check.cost + prof.buffer + 80) {
       buildStructure(state, player.id, prop.id);
-      if (player.cash < 250) break;
+      if (player.cash < prof.buffer + 120) break;
     }
   }
 }
@@ -98,7 +144,7 @@ export function aiChooseVP(state) {
 }
 
 export function aiEvaluateTrade(state, toPlayer, giveProps, receiveProps, cashDelta) {
-  // From `toPlayer` perspective: they RECEIVE giveProps + cashDelta, and GIVE receiveProps
+  const prof = diffProfile(state);
   const valueOf = (pid, isReceiving) => {
     const prop = PROPERTY_MAP[pid];
     let v = prop.cost;
@@ -117,5 +163,47 @@ export function aiEvaluateTrade(state, toPlayer, giveProps, receiveProps, cashDe
   let outgoing = 0;
   for (const pid of receiveProps) outgoing += valueOf(pid, false);
 
-  return incoming >= outgoing * 0.95;
+  return incoming >= outgoing * prof.tradeAccept;
+}
+
+// Look for a smart proactive trade the AI can propose to another player (prefers human to make it exciting!)
+export function aiFindProactiveTrade(state, aiPlayer) {
+  if (state.aiTradeCooldown > 0 || aiPlayer.tradedThisTurn || aiPlayer.tradePermits <= 0) return null;
+  if (state.round < 3) return null;
+  const prof = diffProfile(state);
+  if (Math.random() > prof.tradeProposeChance) return null;
+
+  const partners = state.players.filter((p) => p.id !== aiPlayer.id && p.tradePermits > 0);
+  if (!partners.length) return null;
+
+  // Find a property that completes a state or set for aiPlayer
+  const missingTargets = PROPERTIES.filter((prop) => {
+    const ownerId = state.ownership[prop.id].ownerId;
+    if (!ownerId || ownerId === aiPlayer.id) return false;
+    const partner = partners.find((p) => p.id === ownerId);
+    if (!partner) return false;
+    const stateProps = getStateProperties(prop.state);
+    const ownedInState = stateProps.filter((p) => state.ownership[p.id].ownerId === aiPlayer.id).length;
+    const setProps = getSetProperties(prop.setId);
+    const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === aiPlayer.id).length;
+    return ownedInState + 1 === stateProps.length || ownedInSet + 1 === setProps.length;
+  });
+
+  if (!missingTargets.length) return null;
+  const targetProp = missingTargets[Math.floor(Math.random() * missingTargets.length)];
+  const targetOwnerId = state.ownership[targetProp.id].ownerId;
+  const partner = partners.find((p) => p.id === targetOwnerId);
+
+  // Offer a fair cash sweetener (+15% over face value) or a single spare property + cash
+  const cashOffer = Math.min(Math.round(targetProp.cost * 1.15), Math.max(0, aiPlayer.cash - 100));
+  if (cashOffer >= targetProp.cost * 0.85 && cashOffer <= 1000) {
+    return {
+      fromId: aiPlayer.id,
+      toId: partner.id,
+      giveProps: [],
+      receiveProps: [targetProp.id],
+      cashDelta: cashOffer,
+    };
+  }
+  return null;
 }

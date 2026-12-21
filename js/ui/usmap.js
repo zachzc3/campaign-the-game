@@ -1,66 +1,152 @@
-// Clean schematic US Electoral College tile-grid map (51 jurisdictions, every state + DC legible)
+// Real geographic U.S. Electoral College SVG Map (50 states + D.C.)
+// Uses Albers USA projection paths with split-color gradients for partially owned states
+// and clean right-side clickable pills for compact East Coast jurisdictions.
 
 import { STATES } from "../data/states.js";
+import { STATE_PATHS, STATE_LABELS, CALLOUT_STATES } from "../data/uspaths.js";
 import { getStateProperties } from "../data/properties.js";
-import { getPlayerById, getStateControl } from "../engine/state.js";
-
-// [code, col, row] on a 12x8 grid
-const US_GRID = [
-  ["AK", 0, 0], ["ME", 11, 0],
-  ["VT", 10, 1], ["NH", 11, 1],
-  ["WA", 1, 2], ["ID", 2, 2], ["MT", 3, 2], ["ND", 4, 2], ["MN", 5, 2], ["WI", 6, 2], ["MI", 8, 2], ["NY", 9, 2], ["MA", 10, 2], ["RI", 11, 2],
-  ["OR", 1, 3], ["NV", 2, 3], ["WY", 3, 3], ["SD", 4, 3], ["IA", 5, 3], ["IL", 6, 3], ["IN", 7, 3], ["OH", 8, 3], ["PA", 9, 3], ["NJ", 10, 3], ["CT", 11, 3],
-  ["CA", 1, 4], ["UT", 2, 4], ["CO", 3, 4], ["NE", 4, 4], ["MO", 5, 4], ["KY", 6, 4], ["WV", 7, 4], ["VA", 8, 4], ["MD", 9, 4], ["DE", 10, 4],
-  ["AZ", 2, 5], ["NM", 3, 5], ["KS", 4, 5], ["AR", 5, 5], ["TN", 6, 5], ["NC", 7, 5], ["SC", 8, 5], ["DC", 9, 5],
-  ["OK", 4, 6], ["LA", 5, 6], ["MS", 6, 6], ["AL", 7, 6], ["GA", 8, 6],
-  ["HI", 0, 7], ["TX", 4, 7], ["FL", 9, 7],
-];
+import { getPlayerById, getStateControl, getStateOwnershipBreakdown } from "../engine/state.js";
 
 export function renderUSMapSVG(state, interactive = true) {
-  const cell = 44;
-  const gap = 3;
-  const width = 12 * (cell + gap) + gap;
-  const height = 8 * (cell + gap) + gap;
+  const defs = [];
+  const statePaths = [];
+  const labels = [];
 
-  const rects = US_GRID.map(([code, col, row]) => {
+  for (const [code, d] of Object.entries(STATE_PATHS)) {
     const st = STATES[code];
-    const x = gap + col * (cell + gap);
-    const y = gap + row * (cell + gap);
+    if (!st) continue;
     const control = getStateControl(state, code);
     const props = getStateProperties(code);
+    const { total, counts } = getStateOwnershipBreakdown(state, code);
     const ownedCount = props.filter((p) => state.ownership[p.id].ownerId !== null).length;
 
-    let fill = "#e9e2d0";
-    let stroke = "#c2b69a";
-    let textFill = "#1e293b";
+    let fill = "#e6deca";
+    let stroke = "#a89c7f";
+    let strokeWidth = 1.1;
+    let labelFill = "#1e293b";
     let statusLabel = "Unclaimed";
 
     if (control && control !== "mixed") {
       const p = getPlayerById(state, control);
       fill = p ? p.color : "#334155";
       stroke = "#0f172a";
-      textFill = "#ffffff";
+      strokeWidth = 1.3;
+      labelFill = "#ffffff";
       statusLabel = `Won by ${p.name}`;
-    } else if (control === "mixed" || ownedCount > 0) {
-      fill = "#d6ccae";
-      stroke = "#b45309";
+    } else if (ownedCount > 0) {
+      // Build a sharp horizontal split-color linearGradient showing exact share of endorsements!
+      const gradId = `sg_${code}`;
+      const segments = [];
+      let cursor = 0;
+      const orderedOwners = Object.keys(counts).sort((a, b) => (a === "__none__" ? 1 : b === "__none__" ? -1 : a.localeCompare(b)));
+      for (const oid of orderedOwners) {
+        const share = (counts[oid] / total) * 100;
+        const c = oid === "__none__" ? "#e6deca" : getPlayerById(state, oid)?.color || "#94a3b8";
+        segments.push(`<stop offset="${cursor.toFixed(1)}%" stop-color="${c}"/>`);
+        cursor += share;
+        segments.push(`<stop offset="${cursor.toFixed(1)}%" stop-color="${c}"/>`);
+      }
+      defs.push(`<linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="0%">${segments.join("")}</linearGradient>`);
+      fill = `url(#${gradId})`;
+      stroke = "#92400e";
+      strokeWidth = 1.6;
+      labelFill = "#111827";
       statusLabel = `Contested (${ownedCount}/${props.length})`;
     }
 
     const title = `${st.name} (${st.ev} EV) — ${statusLabel} [${ownedCount}/${props.length} props]`;
+    statePaths.push(
+      `<path class="us-state-path ${interactive ? "interactive" : ""}" data-state="${code}" d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"><title>${title}</title></path>`
+    );
+
+    const pos = STATE_LABELS[code];
+    const isCallout = CALLOUT_STATES.some((c) => c.code === code);
+    if (pos && !isCallout) {
+      labels.push(
+        `<g class="us-label" pointer-events="none">
+          <text x="${pos[0]}" y="${pos[1]}" text-anchor="middle" font-size="${st.ev >= 20 ? 12 : 10}" font-weight="800" fill="${labelFill}" stroke="${labelFill === "#ffffff" ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.65)"}" stroke-width="2" paint-order="stroke">${code} ${st.ev}</text>
+        </g>`
+      );
+    }
+  }
+
+  // East Coast callout pills so tiny states (RI, DE, DC, MD, CT, NJ, MA, NH, VT) are effortless to read & click
+  const callouts = CALLOUT_STATES.map(({ code, x, y }) => {
+    const st = STATES[code];
+    const control = getStateControl(state, code);
+    const props = getStateProperties(code);
+    const ownedCount = props.filter((p) => state.ownership[p.id].ownerId !== null).length;
+    let fill = "#e6deca";
+    let stroke = "#9a8e72";
+    let textFill = "#1e293b";
+    if (control && control !== "mixed") {
+      const p = getPlayerById(state, control);
+      fill = p ? p.color : "#334155";
+      stroke = "#0f172a";
+      textFill = "#ffffff";
+    } else if (ownedCount > 0) {
+      fill = `url(#sg_${code})`;
+      stroke = "#92400e";
+    }
     return `
-      <g class="us-state ${interactive ? "interactive" : ""}" data-state="${code}">
-        <rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="6" ry="6" fill="${fill}" stroke="${stroke}" stroke-width="${control === "mixed" || (ownedCount > 0 && !control) ? 2 : 1.2}"></rect>
-        <text x="${x + cell / 2}" y="${y + 18}" text-anchor="middle" font-size="11" font-weight="800" fill="${textFill}">${code}</text>
-        <text x="${x + cell / 2}" y="${y + 34}" text-anchor="middle" font-size="11" font-weight="600" fill="${textFill}" opacity="0.92">${st.ev}</text>
-        <title>${title}</title>
+      <g class="us-state-callout ${interactive ? "interactive" : ""}" data-state="${code}">
+        <rect x="${x}" y="${y}" width="54" height="20" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1.2"></rect>
+        <text x="${x + 27}" y="${y + 13.5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${textFill}" stroke="${textFill === "#ffffff" ? "rgba(0,0,0,0.28)" : "rgba(255,255,255,0.65)"}" stroke-width="1.8" paint-order="stroke">${code} ${st.ev}</text>
+        <title>${st.name} (${st.ev} EV) — ${ownedCount}/${props.length} props</title>
       </g>
     `;
   }).join("");
 
   return `
-    <svg viewBox="0 0 ${width} ${height}" class="us-map-svg" role="img" aria-label="United States Electoral College Map">
-      ${rects}
+    <svg viewBox="0 0 976 595" class="us-map-svg" role="img" aria-label="Geographic United States Electoral College Map">
+      <defs>${defs.join("")}</defs>
+      <g>${statePaths.join("")}</g>
+      <g>${labels.join("")}</g>
+      <g>${callouts}</g>
+    </svg>
+  `;
+}
+
+// Render an Election Night EV race SVG line chart for the Victory modal
+export function renderEvChartSVG(state) {
+  const history = state.evHistory || [];
+  if (history.length < 2) {
+    return `<p style="font-size:12.5px;color:var(--muted);text-align:center">Play a few rounds to populate the Election Night EV race chart.</p>`;
+  }
+
+  const w = 520;
+  const h = 190;
+  const padL = 38;
+  const padR = 16;
+  const padT = 14;
+  const padB = 28;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const maxRound = Math.max(2, history[history.length - 1].round);
+  const maxY = Math.max(state.targetEV + 20, ...history.flatMap((hPt) => Object.values(hPt.values)));
+
+  const xOf = (r) => padL + ((r - 1) / Math.max(1, maxRound - 1)) * plotW;
+  const yOf = (v) => padT + plotH - (v / maxY) * plotH;
+
+  const targetY = yOf(state.targetEV);
+  const lines = state.players
+    .map((p) => {
+      const pts = history.map((pt) => `${xOf(pt.round).toFixed(1)},${yOf(pt.values[p.id] || 0).toFixed(1)}`).join(" ");
+      return `<polyline fill="none" stroke="${p.color}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />`;
+    })
+    .join("");
+
+  return `
+    <svg viewBox="0 0 ${w} ${h}" class="ev-chart-svg" role="img" aria-label="Electoral Vote race over time">
+      <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="1" />
+      <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="#94a3b8" stroke-width="1" />
+      <line x1="${padL}" y1="${targetY.toFixed(1)}" x2="${w - padR}" y2="${targetY.toFixed(1)}" stroke="#c9a227" stroke-width="1.5" stroke-dasharray="5 4" />
+      <text x="${w - padR - 2}" y="${(targetY - 4).toFixed(1)}" text-anchor="end" font-size="9.5" font-weight="700" fill="#92400e">Target ${state.targetEV} EV</text>
+      <text x="${padL - 5}" y="${(padT + 8).toFixed(1)}" text-anchor="end" font-size="9" fill="#64748b">${maxY}</text>
+      <text x="${padL - 5}" y="${(padT + plotH).toFixed(1)}" text-anchor="end" font-size="9" fill="#64748b">0</text>
+      <text x="${padL}" y="${h - 8}" font-size="9" fill="#64748b">R1</text>
+      <text x="${w - padR}" y="${h - 8}" text-anchor="end" font-size="9" fill="#64748b">R${maxRound}</text>
+      ${lines}
     </svg>
   `;
 }

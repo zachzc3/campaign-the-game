@@ -335,6 +335,7 @@ export const SPECIAL_ABILITY_CARDS = [
   { id: "spec_red_tape", name: "FEC Red Tape", kind: "instant", effect: { skipTurns: 1 }, text: "Lose your next turn dealing with paperwork." },
   { id: "spec_donor_jump", name: "Chartered Campaign Jet", kind: "instant", effect: { moveToCorner: "donor" }, text: "Fly straight to the Donor Ball and collect the pot!" },
   { id: "spec_fec_jump", name: "Quarterly Filing Sprint", kind: "instant", effect: { moveToCorner: "fec" }, text: "Advance directly to FEC Quarter and collect your Networking income!" },
+  { id: "spec_buyout", name: "I'll Buy You Out!", kind: "instant", effect: { cash: 100, approval: -1 }, text: "From Campaign: The Game PPTX — hostile donor buyout grants +$100M war chest (-1 Approval)." },
 ];
 
 export const INSPIRE_CARD = {

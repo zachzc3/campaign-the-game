@@ -1,7 +1,7 @@
-// Rendering helpers for Setup, Perimeter Board, Sidebar, Deed Cards, and Modals
+// Rendering helpers for Setup, Perimeter Board, Sidebar, Deed Cards, Tracker, and Modals
 
 import { BOARD_TILES } from "../data/board.js";
-import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS, getStateProperties } from "../data/properties.js";
+import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS, getSetProperties, getStateProperties } from "../data/properties.js";
 import { STATES } from "../data/states.js";
 import { CAREERS, NETWORKING_UPGRADE_COST, VICE_PRESIDENTS } from "../data/careers.js";
 import {
@@ -10,11 +10,13 @@ import {
   formatMoney,
   getBuildCost,
   getCurrentPlayer,
+  getMortgageValue,
   getNetworkingIncome,
   getPlayerById,
   getPlayerProperties,
   getPropertyRent,
   getStateControl,
+  getUnmortgageCost,
   ownsFullSet,
 } from "../engine/state.js";
 import { canBuildOnProperty } from "../engine/rules.js";
@@ -32,7 +34,7 @@ export function tileGridPosition(index) {
   return { row: 1 + (index - 72), col: 25 };
 }
 
-export function renderSetupScreen(setupPlayers) {
+export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) {
   const count = setupPlayers.length;
   const playerCards = setupPlayers
     .map((p, idx) => {
@@ -60,6 +62,18 @@ export function renderSetupScreen(setupPlayers) {
     })
     .join("");
 
+  const resumeHTML = savedMeta
+    ? `
+      <div class="resume-banner">
+        <span>💾 <strong>Saved campaign found</strong> — Round ${savedMeta.round} (${savedMeta.players} players, target ${savedMeta.targetEV} EV)</span>
+        <div style="display:flex;gap:8px">
+          <button class="btn btn-sm btn-emerald" id="btn-resume-save">Resume Game →</button>
+          <button class="btn btn-sm btn-ghost" id="btn-clear-save">Discard</button>
+        </div>
+      </div>
+    `
+    : "";
+
   const careerCatalog = CAREERS.map(
     (c) => `
       <div class="career-mini">
@@ -74,10 +88,12 @@ export function renderSetupScreen(setupPlayers) {
       <div class="hero">
         <span class="hero-badge">The Race: 2016 Edition</span>
         <h1>Campaign: The Game</h1>
-        <p>Court endorsements across all 50 states and Washington D.C. Collect 78 governorships &amp; mayoralties across 25 color sets, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>270 Electoral Votes</strong>.</p>
+        <p>Court endorsements across all 50 states and Washington D.C. Collect 78 governorships &amp; mayoralties across 25 color sets, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? "150" : "270"} Electoral Votes</strong>.</p>
       </div>
 
       <div class="setup-card">
+        ${resumeHTML}
+
         <div class="setup-controls">
           <div>
             <strong>Number of Candidates</strong>
@@ -90,10 +106,43 @@ export function renderSetupScreen(setupPlayers) {
           </div>
         </div>
 
+        <div class="setup-options-grid">
+          <div class="opt-group">
+            <label for="opt-mode">Game Mode</label>
+            <select id="opt-mode">
+              <option value="standard" ${setupOptions.mode === "standard" ? "selected" : ""}>Standard (270 EV, full race)</option>
+              <option value="blitz" ${setupOptions.mode === "blitz" ? "selected" : ""}>Blitz (150 EV + 3 starter props)</option>
+            </select>
+          </div>
+          <div class="opt-group">
+            <label for="opt-ai-diff">AI Difficulty</label>
+            <select id="opt-ai-diff">
+              <option value="casual" ${setupOptions.aiDifficulty === "casual" ? "selected" : ""}>Casual</option>
+              <option value="competitive" ${setupOptions.aiDifficulty === "competitive" ? "selected" : ""}>Competitive</option>
+              <option value="cutthroat" ${setupOptions.aiDifficulty === "cutthroat" ? "selected" : ""}>Cutthroat</option>
+            </select>
+          </div>
+          <div class="opt-group">
+            <label for="opt-auctions">Auctions on Pass</label>
+            <select id="opt-auctions">
+              <option value="on" ${setupOptions.auctions ? "selected" : ""}>Enabled (bid on passed tiles)</option>
+              <option value="off" ${!setupOptions.auctions ? "selected" : ""}>Disabled</option>
+            </select>
+          </div>
+          <div class="opt-group">
+            <label for="opt-speed">Turn Speed</label>
+            <select id="opt-speed">
+              <option value="normal" ${setupOptions.speed === "normal" ? "selected" : ""}>Normal (animated)</option>
+              <option value="fast" ${setupOptions.speed === "fast" ? "selected" : ""}>Fast</option>
+            </select>
+          </div>
+        </div>
+
         <div class="players-grid">${playerCards}</div>
 
         <div class="start-bar">
           <button class="btn btn-primary btn-lg" id="btn-start-game">Launch Campaign →</button>
+          <button class="btn btn-ghost btn-lg" id="btn-open-decks">Customize Decks (${setupOptions.disabledCards.length ? `${setupOptions.disabledCards.length} off` : "All on"})</button>
           <button class="btn btn-ghost btn-lg" id="btn-open-rules">Read Rulebook</button>
         </div>
       </div>
@@ -103,9 +152,13 @@ export function renderSetupScreen(setupPlayers) {
   `;
 }
 
-export function renderGameShell(state) {
+export function renderGameShell(state, uiState = {}) {
   const current = getCurrentPlayer(state);
   const netIncome = getNetworkingIncome(current);
+  const sidebarTab = uiState.sidebarTab || "wire";
+  const diceRolling = Boolean(uiState.diceRolling);
+  const hoppingPlayerId = uiState.hoppingPlayerId || null;
+
   const canUpgradeNet =
     !current.isAI &&
     state.phase !== "ended" &&
@@ -130,11 +183,8 @@ export function renderGameShell(state) {
       const set = PROPERTY_SETS[prop.setId];
       const slot = state.ownership[tile.propertyId];
       const owner = slot.ownerId ? getPlayerById(state, slot.ownerId) : null;
-      const pips = slot.hasHQ
-        ? "★"
-        : slot.centers > 0
-        ? "▪".repeat(slot.centers)
-        : "";
+      if (slot.mortgaged) extraClass += " mortgaged";
+      const pips = slot.hasHQ ? "★" : slot.centers > 0 ? "▪".repeat(slot.centers) : "";
       inner = `
         <div class="tile-bar" style="background:${set.color}"></div>
         <div class="tile-label">${prop.shortName}</div>
@@ -149,7 +199,10 @@ export function renderGameShell(state) {
 
     const tokenHTML = tokens.length
       ? `<div class="tile-tokens">${tokens
-          .map((t) => `<span class="token" style="background:${t.color}" title="${escapeHtml(t.name)}">${t.index + 1}</span>`)
+          .map(
+            (t) =>
+              `<span class="token ${hoppingPlayerId === t.id ? "hopping" : ""}" style="background:${t.color}" title="${escapeHtml(t.name)}">${t.index + 1}</span>`
+          )
           .join("")}</div>`
       : "";
 
@@ -171,6 +224,8 @@ export function renderGameShell(state) {
     turnActionsHTML = `<button class="btn btn-primary btn-sm" id="btn-show-victory">🏆 Winner: ${escapeHtml(winner?.name || "")}</button>`;
   } else if (current.isAI) {
     turnActionsHTML = `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">🤖 ${escapeHtml(current.name)} is campaigning…</span>`;
+  } else if (uiState.moving) {
+    turnActionsHTML = `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">Moving…</span>`;
   } else if (!state.rolledThisTurn) {
     if (current.inJail) {
       turnActionsHTML = `
@@ -198,7 +253,7 @@ export function renderGameShell(state) {
               <div class="pc-name">${p.careerIcon} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>
               <div class="pc-career">${p.careerName} • ${statesWon.length} state(s) won</div>
             </div>
-            <div class="pc-ev">${ev} / 270</div>
+            <div class="pc-ev">${ev} / ${state.targetEV}</div>
           </div>
           <div class="ev-bar"><span style="width:${pct}%"></span></div>
           <div class="pc-stats">
@@ -222,7 +277,7 @@ export function renderGameShell(state) {
     .join("");
 
   const logHTML = state.logs
-    .slice(0, 35)
+    .slice(0, 40)
     .map(
       (l) => `
       <div class="log-item ${l.category}">
@@ -230,6 +285,8 @@ export function renderGameShell(state) {
       </div>`
     )
     .join("");
+
+  const trackerHTML = renderSetTrackerHTML(state);
 
   const anyBuildable =
     !current.isAI && PROPERTIES.some((prop) => canBuildOnProperty(state, current.id, prop.id).ok);
@@ -240,12 +297,12 @@ export function renderGameShell(state) {
         <span style="font-size:24px">🇺🇸</span>
         <div>
           <div class="brand-title">Campaign: The Game</div>
-          <div class="brand-sub">The Race to 270 Electoral Votes</div>
+          <div class="brand-sub">The Race to ${state.targetEV} EV • ${state.options.mode === "blitz" ? "Blitz" : "Standard"}</div>
         </div>
       </div>
       <div class="topbar-stats">
         <span class="stat-chip">Round ${state.round}</span>
-        <span class="stat-chip">Target: 270 EV</span>
+        <span class="stat-chip">Target: ${state.targetEV} EV</span>
         <span class="stat-chip pot">🎉 Donor Ball: ${formatMoney(state.donorBallPot)}</span>
       </div>
       <div class="topbar-actions">
@@ -263,7 +320,7 @@ export function renderGameShell(state) {
             <div class="center-header">
               <div>
                 <h2 class="center-title">Electoral College Map</h2>
-                <div class="center-sub">Click any state or board tile to inspect endorsements &amp; rents</div>
+                <div class="center-sub">Hover any tile or state for live details • Click to inspect</div>
               </div>
               <div style="font-size:12px;font-weight:700;color:var(--navy)">
                 Turn: ${current.careerIcon} ${escapeHtml(current.name)}
@@ -272,6 +329,7 @@ export function renderGameShell(state) {
 
             <div class="map-container">
               ${renderUSMapSVG(state, true)}
+              <div class="hover-lens" id="hover-lens"></div>
             </div>
 
             <div class="turn-banner" style="border-left-color:${current.color}">
@@ -284,8 +342,8 @@ export function renderGameShell(state) {
               </div>
 
               <div class="dice-box">
-                <div class="die">${d1}</div>
-                <div class="die">${d2}</div>
+                <div class="die ${diceRolling ? "rolling" : ""}">${d1}</div>
+                <div class="die ${diceRolling ? "rolling" : ""}">${d2}</div>
               </div>
 
               <div class="turn-actions">
@@ -325,12 +383,40 @@ export function renderGameShell(state) {
         </div>
 
         <div class="panel">
-          <h3>Campaign Wire <span style="font-size:11px;font-weight:600;color:var(--muted)">Latest events</span></h3>
-          <div class="log-list">${logHTML}</div>
+          <div class="sidebar-tabs">
+            <button class="tab-btn ${sidebarTab === "wire" ? "active" : ""}" data-sidebar-tab="wire">📰 Wire</button>
+            <button class="tab-btn ${sidebarTab === "tracker" ? "active" : ""}" data-sidebar-tab="tracker">🎨 Sets</button>
+          </div>
+          ${
+            sidebarTab === "wire"
+              ? `<div class="log-list">${logHTML}</div>`
+              : `<div class="log-list">${trackerHTML}</div>`
+          }
         </div>
       </aside>
     </main>
   `;
+}
+
+function renderSetTrackerHTML(state) {
+  return Object.values(PROPERTY_SETS)
+    .map((set) => {
+      const props = getSetProperties(set.id);
+      const dots = props
+        .map((p) => {
+          const oid = state.ownership[p.id].ownerId;
+          const owner = oid ? getPlayerById(state, oid) : null;
+          return `<span class="tracker-dot" style="background:${owner ? owner.color : "#e2e8f0"}" title="${escapeHtml(p.name)}: ${owner ? escapeHtml(owner.name) : "Unclaimed"}"></span>`;
+        })
+        .join("");
+      return `
+        <div class="tracker-row" style="--set-color:${set.color}">
+          <strong>${set.name.replace(" Set", "")}</strong>
+          <div class="tracker-dots">${dots}</div>
+        </div>
+      `;
+    })
+    .join("");
 }
 
 export function renderDeedCard(state, propertyId) {
@@ -362,7 +448,7 @@ export function renderDeedCard(state, propertyId) {
         ${
           owner
             ? `<div style="margin-top:8px;font-size:12px;text-align:center;color:${owner.color};font-weight:800">
-                 Owner: ${escapeHtml(owner.name)} • Charge: ${formatMoney(currentRent)}${slot.militaryBase ? " (incl. +10% Military Base)" : ""}
+                 Owner: ${escapeHtml(owner.name)} • ${slot.mortgaged ? "MORTGAGED ($0 rent)" : `Charge: ${formatMoney(currentRent)}`}${slot.militaryBase ? " (incl. +10% Military Base)" : ""}
                </div>`
             : `<div style="margin-top:8px;font-size:12px;text-align:center;color:var(--emerald);font-weight:800">Available for Endorsement</div>`
         }
@@ -389,7 +475,7 @@ export function renderStateInspector(state, stateCode) {
           <span style="color:${owner ? owner.color : "var(--emerald)"};font-weight:700">
             ${owner ? `Owned by ${escapeHtml(owner.name)}` : "Unclaimed"}
           </span>
-          <span>${slot.hasHQ ? "Campaign HQ" : `${slot.centers}/4 Centers`}${slot.militaryBase ? " • 🎖 Base" : ""}</span>
+          <span>${slot.mortgaged ? "🏦 Mortgaged" : slot.hasHQ ? "Campaign HQ" : `${slot.centers}/4 Centers`}${slot.militaryBase ? " • 🎖 Base" : ""}</span>
         </div>
       `;
     })
@@ -428,6 +514,11 @@ export function renderBuildModalBody(state, player) {
           <button class="btn btn-sm btn-emerald" data-build-prop="${prop.id}" ${!check.ok ? "disabled" : ""}>
             ${slot.hasHQ ? "Maxed" : check.ok ? `Build ${isHQ ? "HQ" : "Center"} (${formatMoney(cost)})` : check.reason}
           </button>
+          ${
+            slot.hasHQ || slot.centers > 0
+              ? `<button class="btn btn-sm btn-ghost" data-sell-struct="${prop.id}">Sell ${slot.hasHQ ? "HQ" : "Center"} (+${formatMoney(Math.round((slot.hasHQ ? prop.hqCost : prop.centerCost) * 0.5))})</button>`
+              : ""
+          }
         </div>
       `;
     })
@@ -442,15 +533,24 @@ export function renderMyPropertiesBody(state, player) {
     .map((prop) => {
       const slot = state.ownership[prop.id];
       const set = PROPERTY_SETS[prop.setId];
+      const mVal = getMortgageValue(prop.id);
+      const uCost = getUnmortgageCost(prop.id);
       return `
         <div class="prop-item" style="--set-color:${set.color}">
           <strong>${prop.name}</strong>
           <span style="color:var(--muted)">${set.name} • ${STATES[prop.state].name} (${STATES[prop.state].ev} EV)</span>
-          <span>Charge: <strong>${formatMoney(getPropertyRent(state, prop.id))}</strong></span>
+          <span>Charge: <strong>${slot.mortgaged ? "$0 (Mortgaged)" : formatMoney(getPropertyRent(state, prop.id))}</strong></span>
           <span>${slot.hasHQ ? "🏢 HQ" : `${slot.centers}/4 Centers`}${slot.militaryBase ? " • 🎖 Base" : ""}</span>
           ${
             slot.militaryBase && player.careerId !== "military_leader" && !player.hasMilitaryVP
               ? `<button class="btn btn-sm btn-primary" data-sell-base="${prop.id}">Sell Base (+$100M)</button>`
+              : ""
+          }
+          ${
+            slot.mortgaged
+              ? `<button class="btn btn-sm btn-emerald" data-unmortgage="${prop.id}" ${player.cash < uCost ? "disabled" : ""}>Unmortgage (${formatMoney(uCost)})</button>`
+              : slot.centers === 0 && !slot.hasHQ
+              ? `<button class="btn btn-sm btn-ghost" data-mortgage="${prop.id}">Mortgage (+${formatMoney(mVal)})</button>`
               : ""
           }
         </div>

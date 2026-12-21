@@ -1,9 +1,11 @@
-// Game state factory and pure query helpers
+// Game state factory, persistence, and pure query helpers
 
 import { STATES, ELECTORAL_VOTES_TO_WIN } from "../data/states.js";
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
 import { CAREER_MAP, NETWORKING_INCOME } from "../data/careers.js";
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS, INSPIRE_CARD } from "../data/cards.js";
+
+export const SAVE_KEY = "campaign_the_game_save_v2";
 
 export const PLAYER_COLORS = [
   { id: "dem", name: "Royal Blue", hex: "#1d4ed8", light: "#dbeafe" },
@@ -11,6 +13,16 @@ export const PLAYER_COLORS = [
   { id: "ind", name: "Campaign Gold", hex: "#b45309", light: "#fef3c7" },
   { id: "grn", name: "Emerald Green", hex: "#047857", light: "#d1fae5" },
 ];
+
+export const DEFAULT_OPTIONS = {
+  mode: "standard",       // "standard" | "blitz"
+  targetEV: ELECTORAL_VOTES_TO_WIN,
+  startingPropsPerPlayer: 0,
+  auctions: true,
+  aiDifficulty: "competitive", // "casual" | "competitive" | "cutthroat"
+  speed: "normal",        // "normal" | "fast"
+  disabledCards: [],      // card IDs excluded from decks
+};
 
 export function shuffle(arr) {
   const a = [...arr];
@@ -31,7 +43,17 @@ export function formatMoney(millions) {
   return `${sign}$${Math.round(abs)}M`;
 }
 
-export function createGameState(playerConfigs) {
+export function createGameState(playerConfigs, rawOptions = {}) {
+  const options = { ...DEFAULT_OPTIONS, ...rawOptions };
+  if (options.mode === "blitz") {
+    options.targetEV = rawOptions.targetEV || 150;
+    if (rawOptions.startingPropsPerPlayer === undefined) {
+      options.startingPropsPerPlayer = 3;
+    }
+  } else {
+    options.targetEV = rawOptions.targetEV || ELECTORAL_VOTES_TO_WIN;
+  }
+
   const someoneHasOrganizer = playerConfigs.some((p) => p.careerId === "public_organizer");
 
   const players = playerConfigs.map((cfg, idx) => {
@@ -68,12 +90,20 @@ export function createGameState(playerConfigs) {
       vpDiscountBuild: false,
       hasMilitaryVP: false,
       bankrupt: false,
-      lastEv: 0,
-      specialCardsLog: [],
+      stats: {
+        biggestRentPaid: 0,
+        leaksSurvived: 0,
+        octoberWins: 0,
+        statesCaptured: 0,
+        auctionsWon: 0,
+        tradesCompleted: 0,
+        buildingsBuilt: 0,
+        totalRentCollected: 0,
+      },
     };
   });
 
-  // Sort so Senator goes first if present; otherwise keep rolled/chosen order
+  // Sort so Senator goes first if present
   const senatorIdx = players.findIndex((p) => p.careerId === "senator");
   if (senatorIdx > 0) {
     const [sen] = players.splice(senatorIdx, 1);
@@ -91,18 +121,23 @@ export function createGameState(playerConfigs) {
       centers: 0, // 0..4
       hasHQ: false,
       militaryBase: false,
+      mortgaged: false,
     };
   }
 
-  // Filter out the 2 Protest cards if someone picked Public Organizer (per Rules.docx!)
-  const specialPool = someoneHasOrganizer
-    ? SPECIAL_ABILITY_CARDS.filter((c) => c.kind !== "protest")
-    : SPECIAL_ABILITY_CARDS;
+  const disabled = new Set(options.disabledCards || []);
+  const specialPool = SPECIAL_ABILITY_CARDS.filter(
+    (c) => (!someoneHasOrganizer || c.kind !== "protest") && !disabled.has(c.id)
+  );
+  const leaksPool = LEAKS_DECK.filter((c) => !disabled.has(c.id));
+  const octPool = OCTOBER_SURPRISES_DECK.filter((c) => !disabled.has(c.id));
 
   const state = {
+    version: 2,
+    options,
     players,
     ownership,
-    donorBallPot: 200, // Replenished to $200M at start & after collection
+    donorBallPot: 200,
     turnIndex: 0,
     round: 1,
     phase: "pregame", // "pregame" | "rolling" | "post_move" | "ended"
@@ -122,19 +157,39 @@ export function createGameState(playerConfigs) {
       "vp_civil_rights",
     ],
     decks: {
-      leaks: shuffle(LEAKS_DECK.map((c) => c.id)),
-      october: shuffle(OCTOBER_SURPRISES_DECK.map((c) => c.id)),
-      special: shuffle(specialPool.map((c) => c.id)),
+      leaks: shuffle((leaksPool.length ? leaksPool : LEAKS_DECK).map((c) => c.id)),
+      october: shuffle((octPool.length ? octPool : OCTOBER_SURPRISES_DECK).map((c) => c.id)),
+      special: shuffle((specialPool.length ? specialPool : SPECIAL_ABILITY_CARDS).map((c) => c.id)),
     },
-    pregameQueue: [], // queue of { playerId, type: "random_prop" | "choose_gov" | "place_bases" | "draw_special", count }
+    pregameQueue: [],
     logs: [],
     turnCount: 0,
-    targetEV: ELECTORAL_VOTES_TO_WIN,
+    targetEV: options.targetEV,
     lastCapturedState: null,
+    lastTurnRecap: null,
+    evHistory: [],
     inspireCardDef: INSPIRE_CARD,
+    aiTradeCooldown: 0,
   };
 
-  // Populate pre-game queue
+  // Optional Blitz / quick-start random properties dealt evenly at start
+  if (options.startingPropsPerPlayer > 0) {
+    const deck = shuffle(PROPERTIES.map((p) => p.id));
+    for (let k = 0; k < options.startingPropsPerPlayer; k++) {
+      for (const p of players) {
+        const pid = deck.pop();
+        if (!pid) break;
+        state.ownership[pid].ownerId = p.id;
+      }
+    }
+    addLog(
+      state,
+      `⚡ Quick Start: Each candidate begins with ${options.startingPropsPerPlayer} random endorsement(s)!`,
+      "state_win"
+    );
+  }
+
+  // Populate pre-game career queue
   for (const p of players) {
     const career = CAREER_MAP[p.careerId];
     if (career.startRandomProps > 0) {
@@ -151,11 +206,26 @@ export function createGameState(playerConfigs) {
     }
   }
 
-  addLog(state, "The Race: 2016 Edition begins! First candidate to 270 Electoral Votes wins the Presidency.");
+  recordEvSnapshot(state);
+  addLog(
+    state,
+    `The Race: 2016 Edition (${options.mode === "blitz" ? "Blitz" : "Standard"} — target ${options.targetEV} EV) begins!`
+  );
   if (senatorIdx >= 0) {
     addLog(state, `${players[0].name} (${players[0].careerName}) goes first!`);
   }
   return state;
+}
+
+export function recordEvSnapshot(state) {
+  const values = {};
+  for (const p of state.players) {
+    values[p.id] = calculatePlayerEV(state, p.id).ev;
+  }
+  const existing = state.evHistory.find((h) => h.round === state.round);
+  if (existing) existing.values = values;
+  else state.evHistory.push({ round: state.round, values });
+  if (state.evHistory.length > 60) state.evHistory.shift();
 }
 
 export function addLog(state, message, category = "info") {
@@ -165,7 +235,7 @@ export function addLog(state, message, category = "info") {
     message,
     category,
   });
-  if (state.logs.length > 80) state.logs.length = 80;
+  if (state.logs.length > 100) state.logs.length = 100;
 }
 
 export function getPlayerById(state, playerId) {
@@ -200,6 +270,16 @@ export function getStateControl(state, stateCode) {
   return "mixed";
 }
 
+export function getStateOwnershipBreakdown(state, stateCode) {
+  const props = getStateProperties(stateCode);
+  const counts = {};
+  for (const prop of props) {
+    const oid = state.ownership[prop.id].ownerId || "__none__";
+    counts[oid] = (counts[oid] || 0) + 1;
+  }
+  return { total: props.length, counts };
+}
+
 export function calculatePlayerEV(state, playerId) {
   let ev = 0;
   const statesWon = [];
@@ -215,13 +295,21 @@ export function calculatePlayerEV(state, playerId) {
 export function getPropertyRent(state, propertyId) {
   const prop = PROPERTY_MAP[propertyId];
   const slot = state.ownership[propertyId];
-  if (!slot || !slot.ownerId) return 0;
+  if (!slot || !slot.ownerId || slot.mortgaged) return 0;
   const level = slot.hasHQ ? 5 : slot.centers;
   let rent = prop.rents[level];
   if (slot.militaryBase) {
     rent = Math.round(rent * 1.1);
   }
   return rent;
+}
+
+export function getMortgageValue(propertyId) {
+  return Math.round(PROPERTY_MAP[propertyId].cost * 0.5);
+}
+
+export function getUnmortgageCost(propertyId) {
+  return Math.round(PROPERTY_MAP[propertyId].cost * 0.55);
 }
 
 export function getBuildCost(state, playerId, propertyId, isHQ = false) {
@@ -244,6 +332,7 @@ export function checkVictory(state) {
     if (ev >= state.targetEV) {
       state.winnerId = p.id;
       state.phase = "ended";
+      recordEvSnapshot(state);
       addLog(state, `🏆 ${p.name} reaches ${ev} Electoral Votes and WINS THE PRESIDENCY!`, "victory");
       return p;
     }
@@ -253,6 +342,7 @@ export function checkVictory(state) {
 
 export function drawCardId(state, deckName) {
   const deck = state.decks[deckName];
+  const disabled = new Set(state.options?.disabledCards || []);
   if (deck.length === 0) {
     const source =
       deckName === "leaks"
@@ -260,7 +350,8 @@ export function drawCardId(state, deckName) {
         : deckName === "october"
         ? OCTOBER_SURPRISES_DECK
         : SPECIAL_ABILITY_CARDS;
-    state.decks[deckName] = shuffle(source.map((c) => c.id));
+    const filtered = source.filter((c) => !disabled.has(c.id));
+    state.decks[deckName] = shuffle((filtered.length ? filtered : source).map((c) => c.id));
   }
   return state.decks[deckName].pop();
 }
@@ -277,4 +368,44 @@ export function getCardById(deckName, id) {
 
 export function isMilitaryBeneficiary(player) {
   return player && (player.careerId === "military_leader" || player.hasMilitaryVP);
+}
+
+// ==================== PERSISTENCE (localStorage) ====================
+export function saveGameState(state) {
+  try {
+    if (!state || typeof localStorage === "undefined") return false;
+    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadGameState() {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.players || !parsed.ownership) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function hasSavedGame() {
+  try {
+    return typeof localStorage !== "undefined" && Boolean(localStorage.getItem(SAVE_KEY));
+  } catch {
+    return false;
+  }
+}
+
+export function clearSavedGame() {
+  try {
+    if (typeof localStorage !== "undefined") localStorage.removeItem(SAVE_KEY);
+  } catch {
+    // ignore
+  }
 }
