@@ -68,7 +68,8 @@ import {
   renderStateInspector,
 } from "./ui/render.js";
 import { renderEvChartSVG } from "./ui/usmap.js";
-import { playCard, playCash, playDice, playGavel, playStateWin, playVictory, toggleMute } from "./ui/audio.js";
+import { runElectionNight } from "./ui/electionnight.js";
+import { playCard, playCash, playDice, playGavel, playStateWin, toggleMute } from "./ui/audio.js";
 
 const appEl = document.getElementById("app");
 const modalRoot = document.getElementById("modal-root");
@@ -274,6 +275,7 @@ function renderGame() {
     });
   });
   document.getElementById("btn-show-victory")?.addEventListener("click", openVictoryModal);
+  document.getElementById("btn-replay-night")?.addEventListener("click", openElectionNight);
 
   const lens = document.getElementById("hover-lens");
   const showLens = (html) => {
@@ -724,8 +726,7 @@ function onHumanRoll() {
       const afterLanding = () => {
         persist();
         if (gameState.phase === "ended") {
-          playVictory();
-          return openVictoryModal();
+          return openElectionNight();
         }
         if (vpEvent === "vp_unlocked" && !player.vpChosen && gameState.availableVPs.length > 0) {
           openVPModal(player, () => {
@@ -1033,8 +1034,7 @@ function finishTurn() {
   persist();
   renderGame();
   if (gameState.phase === "ended") {
-    playVictory();
-    return openVictoryModal();
+    return openElectionNight();
   }
   maybeRunAITurn();
 }
@@ -1200,8 +1200,7 @@ function runOneAIRoll(player) {
   if (gameState.phase === "ended") {
     persist();
     renderGame();
-    playVictory();
-    return openVictoryModal();
+    return openElectionNight();
   }
 
   aiDoPostMoveActions(gameState, player);
@@ -1217,8 +1216,7 @@ function runOneAIRoll(player) {
         if (gameState.phase === "ended") {
           persist();
           renderGame();
-          playVictory();
-          return openVictoryModal();
+          return openElectionNight();
         }
       }
     } else if (target) {
@@ -1265,8 +1263,7 @@ function presentIncomingTradeModal(offer, onDone) {
           if (gameState.phase === "ended") {
             persist();
             renderGame();
-            playVictory();
-            openVictoryModal();
+            openElectionNight();
           } else onDone();
         },
       },
@@ -1439,7 +1436,7 @@ function openTradeModal() {
           }
           persist();
           renderGame();
-          if (gameState.phase === "ended") openVictoryModal();
+          if (gameState.phase === "ended") openElectionNight();
         },
       },
     ],
@@ -1535,6 +1532,11 @@ function openDeckCustomizerModal() {
   });
 }
 
+function openElectionNight() {
+  toastContainer.innerHTML = "";
+  runElectionNight(gameState, modalRoot, openVictoryModal);
+}
+
 function openVictoryModal() {
   const winner = getPlayerById(gameState, gameState.winnerId);
   const standings = getStandings(gameState);
@@ -1554,7 +1556,7 @@ function openVictoryModal() {
     body: `
       <div class="victory-box">
         <div class="trophy">🏆</div>
-        <h2>${escapeHtml(winner?.name || "")} Wins the Presidency!</h2>
+        <h2>${escapeHtml(winner?.name || "")} ${winner?.name === "You" ? "Win" : "Wins"} the Presidency!</h2>
         <p><strong>${howWon}</strong></p>
         <p>${winner?.careerIcon} ${winner?.careerName} • Final cash: ${formatMoney(winner?.cash || 0)} • ${gameState.round} rounds</p>
         ${renderEvChartSVG(gameState)}
@@ -1593,7 +1595,7 @@ function openRulesModal() {
     body: `
       <div style="font-size:13.5px;line-height:1.55">
         <p><strong>Goal:</strong> Be the first candidate to secure <strong>270 Electoral Votes</strong> (or <strong>150 EV</strong> in Blitz mode) across 50 states + D.C. (538 EV total). Even with $1 left, hitting the target wins immediately!</p>
-        <p><strong>Election Day:</strong> If nobody hits the target, the polls close after the last round (60 in Standard, 45 in Blitz, or whatever you pick at setup). The candidate with the most Electoral Votes wins. Ties go to the higher Public Approval, then the most cash.</p>
+        <p><strong>Election Day:</strong> If nobody hits the target, the polls close after the last round (60 in Standard, 45 in Blitz, or whatever you pick at setup). The candidate with the most Electoral Votes wins. Ties go to the higher Public Approval, then the most cash. Election Night then calls the states one by one.</p>
         <p><strong>States vs. Property Sets:</strong></p>
         <ul>
           <li><strong>States (51)</strong> grant Electoral Votes once you own all endorsements in that state (78 properties total). Contested states show split-color shading on the U.S. map!</li>

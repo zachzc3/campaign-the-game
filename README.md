@@ -12,6 +12,7 @@ If nobody gets there, **Election Day** ends the race after a set number of round
 ## Features
 - **Full 96-tile perimeter board** with all **78 endorsements** (governorships & mayoralties) across **25 color-coded Property Sets**
 - **Interactive U.S. Electoral College Map** inside the board center — updates live as states are captured
+- **Election Night finale**: states are called one by one, down to a "too close to call" decider
 - **Swing states**: once every endorsement in a state is claimed, whoever holds the most wins it, with the governor breaking ties
 - **8 Career Paths**: Senator, House Representative, Tech Mogul, Public Organizer, Populist, Military Leader, Governor, and Civil Rights Leader
 - **8 Vice Presidents** unlockable after completing 3 full laps

@@ -1257,3 +1257,176 @@ button:disabled {
   gap: 5px;
   font-size: 12px;
 }
+
+/* ==================== ELECTION NIGHT BROADCAST ==================== */
+.en-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  overflow-y: auto;
+  padding: 16px;
+  background: radial-gradient(circle at top, #1d355e 0%, #0d182d 55%, #060c18 100%);
+  color: #fff;
+}
+
+.en-stage {
+  width: 100%;
+  max-width: 920px;
+  margin: auto;
+}
+
+.en-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.en-top h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.en-live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--crimson);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.en-live span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+  animation: en-pulse 1.2s infinite;
+}
+
+.en-skip:not(.btn-primary) {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+
+.en-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 6px;
+  min-height: 58px;
+  margin: 12px 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 19px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.en-headline.suspense {
+  background: #92400e;
+}
+
+.en-headline.winner {
+  background: var(--gold);
+  color: var(--navy);
+}
+
+.en-map .us-map-svg {
+  display: block;
+  height: auto;
+  max-height: 52vh;
+}
+
+.en-flashing {
+  animation: en-pulse 0.7s infinite;
+}
+
+.en-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.en-card {
+  padding: 10px 12px;
+  border: 2px solid transparent;
+  border-top: 5px solid var(--p-color);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.en-card.leading {
+  background: rgba(255, 255, 255, 0.17);
+}
+
+.en-card.winner {
+  border-color: var(--gold);
+}
+
+.en-name {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.en-ev strong {
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
+.en-bar {
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+}
+
+.en-bar span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: var(--p-color);
+  transition: width 0.3s ease;
+}
+
+.en-foot {
+  min-height: 20px;
+  margin-top: 10px;
+  color: #cbd5e1;
+  font-size: 13px;
+  text-align: center;
+}
+
+@keyframes en-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (max-width: 640px) {
+  .en-cards {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .en-headline {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .en-flashing,
+  .en-live span {
+    animation: none;
+  }
+}

@@ -63,7 +63,7 @@ export function renderUSMapSVG(state, interactive = true) {
     const isCallout = CALLOUT_STATES.some((c) => c.code === code);
     if (pos && !isCallout) {
       labels.push(
-        `<g class="us-label" pointer-events="none">
+        `<g class="us-label" data-label="${code}" pointer-events="none">
           <text x="${pos[0]}" y="${pos[1]}" text-anchor="middle" font-size="${st.ev >= 20 ? 12 : 10}" font-weight="800" fill="${labelFill}" stroke="${labelFill === "#ffffff" ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.65)"}" stroke-width="2" paint-order="stroke">${code} ${st.ev}</text>
         </g>`
       );

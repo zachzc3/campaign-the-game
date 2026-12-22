@@ -69,6 +69,14 @@ export function playCard() {
   tone(520, 0.09, "sine", 0.05, 0.05);
 }
 
+export function playCall() {
+  tone(660, 0.07, "sine", 0.045, 0);
+}
+
+export function playSuspense() {
+  for (let i = 0; i < 6; i++) tone(i % 2 ? 185 : 165, 0.22, "triangle", 0.07, i * 0.5);
+}
+
 export function playVictory() {
   const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
   notes.forEach((f, i) => tone(f, 0.2, "triangle", 0.1, i * 0.12));

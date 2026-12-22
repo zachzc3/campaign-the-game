@@ -238,7 +238,8 @@ export function renderGameShell(state, uiState = {}) {
     turnActionsHTML = `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">Resolving pre-game career bonuses…</span>`;
   } else if (state.phase === "ended") {
     const winner = getPlayerById(state, state.winnerId);
-    turnActionsHTML = `<button class="btn btn-primary btn-sm" id="btn-show-victory">🏆 Winner: ${escapeHtml(winner?.name || "")}</button>`;
+    turnActionsHTML = `<button class="btn btn-primary btn-sm" id="btn-show-victory">🏆 Winner: ${escapeHtml(winner?.name || "")}</button>
+      <button class="btn btn-ghost btn-sm" id="btn-replay-night">📺 Replay Election Night</button>`;
   } else if (current.isAI) {
     turnActionsHTML = `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">🤖 ${escapeHtml(current.name)} is campaigning…</span>`;
   } else if (uiState.moving) {
