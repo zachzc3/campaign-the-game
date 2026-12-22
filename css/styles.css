@@ -313,6 +313,12 @@ button:disabled {
   color: #fde68a;
 }
 
+.stat-chip.election {
+  background: #b91c1c;
+  border-color: #fca5a5;
+  color: #fff;
+}
+
 .topbar-actions {
   display: flex;
   gap: 6px;

@@ -8,7 +8,6 @@ import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS } from "./dat
 import {
   DEFAULT_OPTIONS,
   addLog,
-  calculatePlayerEV,
   clearSavedGame,
   createGameState,
   formatMoney,
@@ -16,9 +15,11 @@ import {
   getPlayerById,
   getPlayerProperties,
   getPropertyRent,
+  getStandings,
   getStateControl,
   hasSavedGame,
   loadGameState,
+  previewStateControl,
   saveGameState,
 } from "./engine/state.js";
 import {
@@ -50,6 +51,7 @@ import {
   aiDoPostMoveActions,
   aiEvaluateTrade,
   aiFindProactiveTrade,
+  aiResolveBotTrade,
   aiShouldAcceptOctober,
   aiShouldBuyProperty,
   aiShouldUseProtestForBadCard,
@@ -94,6 +96,7 @@ function showToast(msg, isStateWin = false) {
   el.className = `toast ${isStateWin ? "state-win" : ""}`;
   el.textContent = msg;
   toastContainer.appendChild(el);
+  while (toastContainer.children.length > 3) toastContainer.firstChild.remove(); // keep the map visible
   setTimeout(() => el.remove(), isStateWin ? 3800 : 2800);
 }
 
@@ -164,6 +167,7 @@ function renderSetup() {
     setupOptions.mode = e.target.value;
     setupOptions.targetEV = e.target.value === "blitz" ? 150 : 270;
     setupOptions.startingPropsPerPlayer = e.target.value === "blitz" ? 3 : 0;
+    setupOptions.electionRound = e.target.value === "blitz" ? 45 : 60;
     renderSetup();
   });
   document.getElementById("opt-ai-diff")?.addEventListener("change", (e) => {
@@ -171,6 +175,12 @@ function renderSetup() {
   });
   document.getElementById("opt-auctions")?.addEventListener("change", (e) => {
     setupOptions.auctions = e.target.value === "on";
+  });
+  document.getElementById("opt-election")?.addEventListener("change", (e) => {
+    setupOptions.electionRound = Number(e.target.value);
+  });
+  document.getElementById("opt-swing")?.addEventListener("change", (e) => {
+    setupOptions.swingStates = e.target.value === "on";
   });
   document.getElementById("opt-speed")?.addEventListener("change", (e) => {
     setupOptions.speed = e.target.value;
@@ -323,7 +333,7 @@ function renderGame() {
       const owner = control && control !== "mixed" ? getPlayerById(gameState, control) : null;
       showLens(`
         <div class="hover-lens-title">${escapeHtml(st.name)} (${st.ev} EV)</div>
-        <div>Requires ${st.propsRequired} endorsement${st.propsRequired > 1 ? "s" : ""}</div>
+        <div>${st.propsRequired} endorsement${st.propsRequired > 1 ? "s" : ""}${st.propsRequired > 1 && gameState.options.swingStates ? " • most wins" : " needed"}</div>
         <div>Status: <strong>${owner ? escapeHtml(owner.name) : control === "mixed" ? "Contested" : "Unclaimed"}</strong></div>
       `);
     });
@@ -595,6 +605,7 @@ function openAuctionModal(propertyId, onDone) {
           onClick: () => {
             if (leaderId) {
               const res = awardAuction(gameState, leaderId, propertyId, currentBid);
+              toastRivalWin(res, prop);
               if (res.gainedEV > 0) {
                 playStateWin();
                 showToast(`⭐ ${getPlayerById(gameState, leaderId).name} won ${STATES[prop.state].name} at auction!`, true);
@@ -769,7 +780,7 @@ function presentLandingModal(player, landing, onDone) {
   if (landing.kind === "buy_property") {
     showModal({
       title: `Available Endorsement`,
-      body: renderDeedCard(gameState, landing.propertyId),
+      body: renderDeedCard(gameState, landing.propertyId) + rivalWinWarning(player, landing.prop),
       buttons: [
         {
           label: `Buy for ${formatMoney(landing.prop.cost)}`,
@@ -777,6 +788,7 @@ function presentLandingModal(player, landing, onDone) {
           disabled: player.cash < landing.prop.cost,
           onClick: () => {
             const res = buyProperty(gameState, player.id, landing.propertyId);
+            toastRivalWin(res, landing.prop);
             if (res.gainedEV > 0) {
               playStateWin();
               showToast(`⭐ ${player.name} won ${STATES[landing.prop.state].name} (+${STATES[landing.prop.state].ev} EV)!`, true);
@@ -1013,10 +1025,32 @@ function presentLandingModal(player, landing, onDone) {
 
 function onHumanEndTurn() {
   if (!gameState || gameState.phase === "ended") return;
+  finishTurn();
+}
+
+function finishTurn() {
   advanceTurn(gameState);
   persist();
   renderGame();
+  if (gameState.phase === "ended") {
+    playVictory();
+    return openVictoryModal();
+  }
   maybeRunAITurn();
+}
+
+// Claiming a state's last endorsement can swing it to a rival, so say so
+function toastRivalWin(res, prop) {
+  if (!res?.rivalWinnerId) return;
+  const rival = getPlayerById(gameState, res.rivalWinnerId);
+  showToast(`⭐ ${rival.name} takes ${STATES[prop.state].name} (+${STATES[prop.state].ev} EV)!`, true);
+}
+
+function rivalWinWarning(player, prop) {
+  const control = previewStateControl(gameState, prop.id, player.id);
+  if (!control || control === "mixed" || control === player.id) return "";
+  const rival = getPlayerById(gameState, control);
+  return `<p style="text-align:center;font-size:13px;font-weight:700;color:var(--crimson)">⚠️ This is the last endorsement in ${STATES[prop.state].name}. Buying it gives ${escapeHtml(rival.name)} the state (+${STATES[prop.state].ev} EV).</p>`;
 }
 
 // ==================== AI TURN ====================
@@ -1026,13 +1060,13 @@ function maybeRunAITurn() {
   if (!player.isAI) return;
 
   aiBusy = true;
+  const game = gameState;
   const delay = gameState.options?.speed === "fast" ? 240 : 580;
   setTimeout(() => {
-    try {
-      runOneAIRoll(player);
-    } finally {
-      aiBusy = false;
-    }
+    // Clear the flag first: the roll itself schedules the next bot's turn
+    aiBusy = false;
+    if (gameState !== game) return maybeRunAITurn(); // a different game was started meanwhile
+    runOneAIRoll(player);
   }, delay);
 }
 
@@ -1071,20 +1105,14 @@ function runOneAIRoll(player) {
         player.jailTurns = 0;
       } else {
         addLog(gameState, `🎲 ${player.name} stays in Jail.`);
-        advanceTurn(gameState);
-        persist();
-        renderGame();
-        return maybeRunAITurn();
+        return finishTurn();
       }
     }
   } else if (isDoubles) {
     player.doublesStreak += 1;
     if (player.doublesStreak >= 3) {
       sendToJail(gameState, player, "3 doubles in a row");
-      advanceTurn(gameState);
-      persist();
-      renderGame();
-      return maybeRunAITurn();
+      return finishTurn();
     }
     addLog(gameState, `🎲 ${player.name} rolls DOUBLES (${d1}+${d2}=${sum})!`);
   } else {
@@ -1107,6 +1135,7 @@ function runOneAIRoll(player) {
     if (aiShouldBuyProperty(gameState, player, landing.propertyId)) {
       const res = buyProperty(gameState, player.id, landing.propertyId);
       recap = `${player.name} bought ${landing.prop.shortName} (${formatMoney(landing.prop.cost)})`;
+      toastRivalWin(res, landing.prop);
       if (res.gainedEV > 0) showToast(`⭐ ${player.name} captured ${STATES[landing.prop.state].name} (+${STATES[landing.prop.state].ev} EV)!`, true);
     }
   } else if (landing.kind === "pay_rent") {
@@ -1177,11 +1206,22 @@ function runOneAIRoll(player) {
 
   aiDoPostMoveActions(gameState, player);
 
-  // Check if AI wants to propose a smart trade to a human player!
+  // Check if AI wants to propose a smart trade (bots settle between themselves)
   const tradeOffer = aiFindProactiveTrade(gameState, player);
   if (tradeOffer) {
     const target = getPlayerById(gameState, tradeOffer.toId);
-    if (target && !target.isAI) {
+    if (target?.isAI) {
+      if (aiResolveBotTrade(gameState, tradeOffer)) {
+        const prop = PROPERTY_MAP[tradeOffer.receiveProps[0]];
+        showToast(`🤝 ${player.name} buys ${prop.shortName} from ${target.name} for ${formatMoney(tradeOffer.cashDelta)}`);
+        if (gameState.phase === "ended") {
+          persist();
+          renderGame();
+          playVictory();
+          return openVictoryModal();
+        }
+      }
+    } else if (target) {
       gameState.aiTradeCooldown = 5;
       renderGame();
       return presentIncomingTradeModal(tradeOffer, () => {
@@ -1190,10 +1230,7 @@ function runOneAIRoll(player) {
           renderGame();
           return maybeRunAITurn();
         }
-        advanceTurn(gameState);
-        persist();
-        renderGame();
-        maybeRunAITurn();
+        finishTurn();
       });
     }
   }
@@ -1204,10 +1241,7 @@ function runOneAIRoll(player) {
     return maybeRunAITurn();
   }
 
-  advanceTurn(gameState);
-  persist();
-  renderGame();
-  maybeRunAITurn();
+  finishTurn();
 }
 
 function presentIncomingTradeModal(offer, onDone) {
@@ -1228,8 +1262,12 @@ function presentIncomingTradeModal(offer, onDone) {
         onClick: () => {
           executeTrade(gameState, offer.fromId, offer.toId, offer.giveProps, offer.receiveProps, offer.cashDelta);
           playCash();
-          if (gameState.phase === "ended") openVictoryModal();
-          else onDone();
+          if (gameState.phase === "ended") {
+            persist();
+            renderGame();
+            playVictory();
+            openVictoryModal();
+          } else onDone();
         },
       },
       {
@@ -1499,19 +1537,25 @@ function openDeckCustomizerModal() {
 
 function openVictoryModal() {
   const winner = getPlayerById(gameState, gameState.winnerId);
-  const standings = [...gameState.players]
-    .map((p) => ({ p, ...calculatePlayerEV(gameState, p.id) }))
-    .sort((a, b) => b.ev - a.ev || b.p.cash - a.p.cash);
+  const standings = getStandings(gameState);
+  const byElectionDay = gameState.endReason === "election_day";
+  const [first, second] = standings;
+  const howWon = !byElectionDay
+    ? `Reached ${first.ev} Electoral Votes`
+    : first.ev > second.ev
+    ? `Led ${first.ev} to ${second.ev} when the polls closed`
+    : `Tied at ${first.ev} EV, decided by ${first.p.approval !== second.p.approval ? "public approval" : "campaign cash"}`;
 
   const wStats = winner?.stats || {};
 
   showModal({
-    title: "Election Night Called!",
+    title: byElectionDay ? "Election Day: The Polls Are Closed!" : "Election Night Called!",
     wide: true,
     body: `
       <div class="victory-box">
         <div class="trophy">🏆</div>
         <h2>${escapeHtml(winner?.name || "")} Wins the Presidency!</h2>
+        <p><strong>${howWon}</strong></p>
         <p>${winner?.careerIcon} ${winner?.careerName} • Final cash: ${formatMoney(winner?.cash || 0)} • ${gameState.round} rounds</p>
         ${renderEvChartSVG(gameState)}
         <div class="stats-grid">
@@ -1549,15 +1593,17 @@ function openRulesModal() {
     body: `
       <div style="font-size:13.5px;line-height:1.55">
         <p><strong>Goal:</strong> Be the first candidate to secure <strong>270 Electoral Votes</strong> (or <strong>150 EV</strong> in Blitz mode) across 50 states + D.C. (538 EV total). Even with $1 left, hitting the target wins immediately!</p>
+        <p><strong>Election Day:</strong> If nobody hits the target, the polls close after the last round (60 in Standard, 45 in Blitz, or whatever you pick at setup). The candidate with the most Electoral Votes wins. Ties go to the higher Public Approval, then the most cash.</p>
         <p><strong>States vs. Property Sets:</strong></p>
         <ul>
           <li><strong>States (51)</strong> grant Electoral Votes once you own all endorsements in that state (78 properties total). Contested states show split-color shading on the U.S. map!</li>
+          <li><strong>Swing States:</strong> once every endorsement in a state is claimed, whoever holds the most wins its Electoral Votes. The governor breaks ties. Trades can flip a state at any time. (Can be turned off at setup.)</li>
           <li><strong>Property Sets (25)</strong> share a color band. Own the full set to build Campaign Centers (1–4) and a Campaign HQ while standing on that set <em>or</em> any corner square.</li>
         </ul>
         <p><strong>Auctions &amp; Mortgages:</strong> Pass on an unowned property to send it to auction (when enabled). Raise emergency cash by mortgaging unbuilt endorsements (50% value; unmortgage for 55%) or selling buildings (50% value).</p>
         <p><strong>Networking (FEC Quarter Income):</strong> Lv.0 = $100M, Lv.1 = $150M, Lv.2 = $200M, Lv.3 = $250M per lap. Upgrade after your 1st lap ($250M / $500M / $1B).</p>
         <p><strong>Vice Presidents:</strong> Unlock after completing 3 full laps around the board.</p>
-        <p><strong>Trading:</strong> Start with 3 Trade Permits. Max 5 properties changing hands, max $1B cash, 1 trade per turn. Both players spend 1 permit.</p>
+        <p><strong>Trading:</strong> Start with 3 Trade Permits. Max 5 properties changing hands, max $1B cash, 1 trade per turn. Both players spend 1 permit. AI candidates also trade with each other.</p>
       </div>
     `,
     buttons: [{ label: "Got It!", cls: "btn-primary" }],

@@ -19,6 +19,8 @@ export const DEFAULT_OPTIONS = {
   targetEV: ELECTORAL_VOTES_TO_WIN,
   startingPropsPerPlayer: 0,
   auctions: true,
+  electionRound: 60,      // Election Day: most EV wins after this round (0 = no limit)
+  swingStates: true,      // split states go to whoever holds the most endorsements
   aiDifficulty: "competitive", // "casual" | "competitive" | "cutthroat"
   speed: "normal",        // "normal" | "fast"
   disabledCards: [],      // card IDs excluded from decks
@@ -146,6 +148,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
     lastRollSum: 2,
     pendingEvent: null,
     winnerId: null,
+    endReason: null, // "electoral" (hit the target) | "election_day" (time ran out)
     availableVPs: [
       "vp_senator",
       "vp_representative",
@@ -267,7 +270,32 @@ export function getStateControl(state, stateCode) {
     const [only] = owners;
     return only; // playerId or null
   }
+  if (state.options?.swingStates && !owners.has(null)) {
+    // Swing state: most endorsements wins, and holding the governor breaks ties
+    const counts = {};
+    for (const p of props) {
+      const oid = state.ownership[p.id].ownerId;
+      counts[oid] = (counts[oid] || 0) + (p.role === "governor" ? 1.5 : 1);
+    }
+    return Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+  }
   return "mixed";
+}
+
+// Who would control a property's state if playerId owned that property?
+export function previewStateControl(state, propertyId, playerId) {
+  const slot = state.ownership[propertyId];
+  const original = slot.ownerId;
+  slot.ownerId = playerId;
+  const control = getStateControl(state, PROPERTY_MAP[propertyId].state);
+  slot.ownerId = original;
+  return control;
+}
+
+// Rounds still to play before Election Day, counting the current one (Infinity when off)
+export function getRoundsLeft(state) {
+  const limit = state.options?.electionRound || 0;
+  return limit > 0 ? Math.max(0, limit - state.round + 1) : Infinity;
 }
 
 export function getStateOwnershipBreakdown(state, stateCode) {
@@ -326,18 +354,34 @@ export function getNetworkingIncome(player) {
   return NETWORKING_INCOME[Math.min(3, Math.max(0, player.networking))] || 100;
 }
 
+// Standings order: most EV, then highest approval, then most cash
+export function getStandings(state) {
+  return state.players
+    .map((p) => ({ p, ...calculatePlayerEV(state, p.id) }))
+    .sort((a, b) => b.ev - a.ev || b.p.approval - a.p.approval || b.p.cash - a.p.cash);
+}
+
 export function checkVictory(state) {
-  for (const p of state.players) {
-    const { ev } = calculatePlayerEV(state, p.id);
-    if (ev >= state.targetEV) {
-      state.winnerId = p.id;
-      state.phase = "ended";
-      recordEvSnapshot(state);
-      addLog(state, `🏆 ${p.name} reaches ${ev} Electoral Votes and WINS THE PRESIDENCY!`, "victory");
-      return p;
-    }
-  }
-  return null;
+  if (state.phase === "ended") return getPlayerById(state, state.winnerId);
+  const { p, ev } = getStandings(state)[0];
+  if (ev < state.targetEV) return null;
+  state.winnerId = p.id;
+  state.endReason = "electoral";
+  state.phase = "ended";
+  recordEvSnapshot(state);
+  addLog(state, `🏆 ${p.name} reaches ${ev} Electoral Votes and WINS THE PRESIDENCY!`, "victory");
+  return p;
+}
+
+// Time is up: whoever leads the electoral count wins
+export function holdElection(state) {
+  const { p, ev } = getStandings(state)[0];
+  state.winnerId = p.id;
+  state.endReason = "election_day";
+  state.phase = "ended";
+  recordEvSnapshot(state);
+  addLog(state, `🗳️ ELECTION DAY! The polls close and ${p.name} WINS THE PRESIDENCY with ${ev} Electoral Votes!`, "victory");
+  return p;
 }
 
 export function drawCardId(state, deckName) {

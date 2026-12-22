@@ -7,9 +7,12 @@ A political strategy board game designed by **Zachary Cortez**, built as an inte
 ## How to Win
 Secure **270 Electoral Votes** out of 538 across all 50 U.S. states and Washington D.C. Even if you finish with \$1 left, hitting 270 wins the Presidency immediately.
 
+If nobody gets there, **Election Day** ends the race after a set number of rounds (60 in Standard, 45 in Blitz, adjustable at setup) and the most Electoral Votes wins.
+
 ## Features
 - **Full 96-tile perimeter board** with all **78 endorsements** (governorships & mayoralties) across **25 color-coded Property Sets**
 - **Interactive U.S. Electoral College Map** inside the board center — updates live as states are captured
+- **Swing states**: once every endorsement in a state is claimed, whoever holds the most wins it, with the governor breaking ties
 - **8 Career Paths**: Senator, House Representative, Tech Mogul, Public Organizer, Populist, Military Leader, Governor, and Civil Rights Leader
 - **8 Vice Presidents** unlockable after completing 3 full laps
 - **Networking Levels (0–3)** paying \$100M / \$150M / \$200M / \$250M per FEC Quarter lap
@@ -17,7 +20,7 @@ Secure **270 Electoral Votes** out of 538 across all 50 U.S. states and Washingt
 - **20 Special Ability cards**, including **Protest**, **Military Bases (+10% rent)**, and **Presidential Pardons**
 - **Backroom Trading** with Trade Permits (max 5 properties, max \$1B cash, 1 trade per turn)
 - **Donor Ball pot** collecting fines/penalties and replenishing to \$200M after each claim
-- **AI Opponents** and **Local Pass-and-Play (2–4 players)**
+- **AI Opponents** that also trade with each other and **Local Pass-and-Play (2–4 players)**
 
 ## Running Locally
 Because this uses ES modules, serve the folder with any local HTTP server:

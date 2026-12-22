@@ -2,8 +2,8 @@
 
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
 import { NETWORKING_UPGRADE_COST } from "../data/careers.js";
-import { getPlayerProperties, getStateControl } from "./state.js";
-import { buildStructure, canBuildOnProperty, mortgageProperty, sellStructure, upgradeNetworking } from "./rules.js";
+import { calculatePlayerEV, getCurrentPlayer, getPlayerById, getPlayerProperties, getRoundsLeft, getStateControl, previewStateControl } from "./state.js";
+import { buildStructure, canBuildOnProperty, executeTrade, mortgageProperty, sellStructure, upgradeNetworking } from "./rules.js";
 
 function diffProfile(state) {
   const d = state.options?.aiDifficulty || "competitive";
@@ -21,15 +21,18 @@ export function aiShouldBuyProperty(state, player, propertyId) {
   if (!prop || player.cash < prop.cost) return false;
   const prof = diffProfile(state);
 
-  const stateProps = getStateProperties(prop.state);
-  const ownedInState = stateProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
-  if (ownedInState + 1 === stateProps.length) return true;
+  const winnerIfBought = previewStateControl(state, propertyId, player.id);
+  if (winnerIfBought === player.id) return true;
 
   const setProps = getSetProperties(prop.setId);
   const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
   if (ownedInSet + 1 === setProps.length && player.cash >= prop.cost + 40) return true;
 
-  return player.cash - prop.cost >= prof.buffer || state.round <= 4;
+  // Don't hand a rival the state by claiming its last endorsement (casual bots miss this)
+  if (winnerIfBought !== "mixed" && state.options?.aiDifficulty !== "casual") return false;
+
+  // Leftover cash is worthless on Election Day, so spend freely near the end
+  return player.cash - prop.cost >= prof.buffer || state.round <= 4 || getRoundsLeft(state) <= 10;
 }
 
 export function aiAuctionBid(state, player, propertyId, currentBid) {
@@ -38,9 +41,7 @@ export function aiAuctionBid(state, player, propertyId, currentBid) {
   const prof = diffProfile(state);
 
   let maxBid = prop.cost * prof.auctionMult;
-  const stateProps = getStateProperties(prop.state);
-  const ownedInState = stateProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
-  if (ownedInState + 1 === stateProps.length) maxBid *= 1.35;
+  if (previewStateControl(state, propertyId, player.id) === player.id) maxBid *= 1.35;
 
   const setProps = getSetProperties(prop.setId);
   const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
@@ -110,7 +111,7 @@ export function aiTryEmergencyFunds(state, player, needed) {
 
 export function aiDoPostMoveActions(state, player) {
   const prof = diffProfile(state);
-  if (player.laps >= 1 && player.networking < 3) {
+  if (player.laps >= 1 && player.networking < 3 && getRoundsLeft(state) > 10) {
     const cost = NETWORKING_UPGRADE_COST[player.networking];
     if (player.cash >= cost + prof.buffer + 150) {
       upgradeNetworking(state, player.id);
@@ -143,8 +144,28 @@ export function aiChooseVP(state) {
   return state.availableVPs[0] || null;
 }
 
+// Would these properties changing hands give buyerId enough EV to win on the spot?
+function tradeWinsElection(state, buyerId, sellerId, giveProps, receiveProps) {
+  const swap = (pids, ownerId) => pids.forEach((pid) => { state.ownership[pid].ownerId = ownerId; });
+  swap(giveProps, sellerId);
+  swap(receiveProps, buyerId);
+  const { ev } = calculatePlayerEV(state, buyerId);
+  swap(giveProps, buyerId);
+  swap(receiveProps, sellerId);
+  return ev >= state.targetEV;
+}
+
 export function aiEvaluateTrade(state, toPlayer, giveProps, receiveProps, cashDelta) {
   const prof = diffProfile(state);
+  // Never sell a rival the presidency (casual bots miss this)
+  const buyer = getCurrentPlayer(state);
+  if (
+    state.options?.aiDifficulty !== "casual" &&
+    buyer.id !== toPlayer.id &&
+    tradeWinsElection(state, buyer.id, toPlayer.id, giveProps, receiveProps)
+  ) {
+    return false;
+  }
   const valueOf = (pid, isReceiving) => {
     const prop = PROPERTY_MAP[pid];
     let v = prop.cost;
@@ -153,7 +174,8 @@ export function aiEvaluateTrade(state, toPlayer, giveProps, receiveProps, cashDe
     if (isReceiving && ownedCount + 1 === setProps.length) v *= 1.45;
     if (!isReceiving && ownedCount === setProps.length) v *= 1.6;
     const stateOwner = getStateControl(state, prop.state);
-    if (!isReceiving && stateOwner === toPlayer.id) v *= 1.8;
+    // States get much harder to pry loose as Election Day approaches
+    if (!isReceiving && stateOwner === toPlayer.id) v *= getRoundsLeft(state) <= 10 ? 4 : 1.8;
     return v;
   };
 
@@ -182,11 +204,12 @@ export function aiFindProactiveTrade(state, aiPlayer) {
     if (!ownerId || ownerId === aiPlayer.id) return false;
     const partner = partners.find((p) => p.id === ownerId);
     if (!partner) return false;
-    const stateProps = getStateProperties(prop.state);
-    const ownedInState = stateProps.filter((p) => state.ownership[p.id].ownerId === aiPlayer.id).length;
+    const winsState =
+      getStateControl(state, prop.state) !== aiPlayer.id &&
+      previewStateControl(state, prop.id, aiPlayer.id) === aiPlayer.id;
     const setProps = getSetProperties(prop.setId);
     const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === aiPlayer.id).length;
-    return ownedInState + 1 === stateProps.length || ownedInSet + 1 === setProps.length;
+    return winsState || ownedInSet + 1 === setProps.length;
   });
 
   if (!missingTargets.length) return null;
@@ -194,8 +217,9 @@ export function aiFindProactiveTrade(state, aiPlayer) {
   const targetOwnerId = state.ownership[targetProp.id].ownerId;
   const partner = partners.find((p) => p.id === targetOwnerId);
 
-  // Offer a fair cash sweetener (+15% over face value) or a single spare property + cash
-  const cashOffer = Math.min(Math.round(targetProp.cost * 1.15), Math.max(0, aiPlayer.cash - 100));
+  // Offer +15% over face value, or a big premium when the owner would be giving up the state
+  const premium = getStateControl(state, targetProp.state) === partner.id ? 1.9 : 1.15;
+  const cashOffer = Math.min(Math.round(targetProp.cost * premium), Math.max(0, aiPlayer.cash - 100));
   if (cashOffer >= targetProp.cost * 0.85 && cashOffer <= 1000) {
     return {
       fromId: aiPlayer.id,
@@ -206,4 +230,13 @@ export function aiFindProactiveTrade(state, aiPlayer) {
     };
   }
   return null;
+}
+
+// Settle an offer between two AI candidates without a prompt. Returns true if the deal closed.
+export function aiResolveBotTrade(state, offer) {
+  const target = getPlayerById(state, offer.toId);
+  if (!aiEvaluateTrade(state, target, offer.giveProps, offer.receiveProps, offer.cashDelta)) return false;
+  const res = executeTrade(state, offer.fromId, offer.toId, offer.giveProps, offer.receiveProps, offer.cashDelta);
+  if (res.ok) state.aiTradeCooldown = 3;
+  return res.ok;
 }

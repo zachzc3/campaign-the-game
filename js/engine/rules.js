@@ -17,7 +17,10 @@ import {
   getNetworkingIncome,
   getPlayerById,
   getPropertyRent,
+  getRoundsLeft,
+  getStateControl,
   getUnmortgageCost,
+  holdElection,
   ownsFullSet,
   recordEvSnapshot,
 } from "./state.js";
@@ -78,6 +81,7 @@ export function buyProperty(state, playerId, propertyId, customPrice = null) {
     return { ok: false, error: "Insufficient funds." };
   }
   const prevEV = calculatePlayerEV(state, playerId).ev;
+  const prevControl = getStateControl(state, prop.state);
   player.cash -= price;
   slot.ownerId = playerId;
   slot.mortgaged = false;
@@ -102,12 +106,30 @@ export function buyProperty(state, playerId, propertyId, customPrice = null) {
       "state_win"
     );
   }
+  // In swing-state games, claiming the last endorsement can hand the state to a rival
+  let rivalWinnerId = null;
+  const control = getStateControl(state, prop.state);
+  if (control !== prevControl && control !== "mixed" && control !== playerId) {
+    rivalWinnerId = control;
+    announceStateWin(state, control, prop.state);
+  }
   if (ownsFullSet(state, playerId, prop.setId)) {
     addLog(state, `🎨 ${player.name} now controls the entire ${prop.setId.toUpperCase()} property set!`, "set_win");
   }
   recordEvSnapshot(state);
   checkVictory(state);
-  return { ok: true, gainedEV, newEV: after.ev };
+  return { ok: true, gainedEV, newEV: after.ev, rivalWinnerId };
+}
+
+function announceStateWin(state, playerId, stateCode) {
+  const winner = getPlayerById(state, playerId);
+  const st = STATES[stateCode];
+  if (winner.stats) winner.stats.statesCaptured += 1;
+  addLog(
+    state,
+    `⭐ ${winner.name} WINS ${st.name} (+${st.ev} EV)! Total: ${calculatePlayerEV(state, playerId).ev} / ${state.targetEV} EV.`,
+    "state_win"
+  );
 }
 
 export function awardAuction(state, winnerId, propertyId, bidAmount) {
@@ -433,6 +455,8 @@ export function executeTrade(state, fromId, toId, giveProps, receiveProps, cashD
 
   from.cash -= cashDelta;
   to.cash += cashDelta;
+  const tradedStates = [...new Set([...giveProps, ...receiveProps].map((pid) => PROPERTY_MAP[pid].state))];
+  const controlBefore = tradedStates.map((code) => getStateControl(state, code));
   for (const pid of giveProps) state.ownership[pid].ownerId = toId;
   for (const pid of receiveProps) state.ownership[pid].ownerId = fromId;
 
@@ -441,6 +465,10 @@ export function executeTrade(state, fromId, toId, giveProps, receiveProps, cashD
     `🤝 TRADE: ${from.name} ↔ ${to.name} (${giveProps.length} for ${receiveProps.length} properties, cash ${cashDelta >= 0 ? `${from.name} pays ${formatMoney(cashDelta)}` : `${to.name} pays ${formatMoney(-cashDelta)}`}).`,
     "trade"
   );
+  tradedStates.forEach((code, i) => {
+    const control = getStateControl(state, code);
+    if (control && control !== "mixed" && control !== controlBefore[i]) announceStateWin(state, control, code);
+  });
   recordEvSnapshot(state);
   checkVictory(state);
   return { ok: true };
@@ -537,8 +565,15 @@ export function advanceTurn(state) {
 
   let nextIdx = (state.turnIndex + 1) % state.players.length;
   if (nextIdx === 0) {
+    if (getRoundsLeft(state) <= 1) {
+      holdElection(state);
+      return;
+    }
     state.round += 1;
     recordEvSnapshot(state);
+    const left = getRoundsLeft(state);
+    if (left === 10 || left === 5) addLog(state, `🗳️ Election Day is near: ${left} rounds left!`, "state_win");
+    if (left === 1) addLog(state, "🗳️ FINAL ROUND! The polls close when it ends.", "state_win");
   }
   state.turnIndex = nextIdx;
   state.rolledThisTurn = false;

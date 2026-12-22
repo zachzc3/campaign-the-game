@@ -15,6 +15,7 @@ import {
   getPlayerById,
   getPlayerProperties,
   getPropertyRent,
+  getRoundsLeft,
   getStateControl,
   getUnmortgageCost,
   ownsFullSet,
@@ -88,7 +89,7 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
       <div class="hero">
         <span class="hero-badge">The Race: 2016 Edition</span>
         <h1>Campaign: The Game</h1>
-        <p>Court endorsements across all 50 states and Washington D.C. Collect 78 governorships &amp; mayoralties across 25 color sets, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? "150" : "270"} Electoral Votes</strong>.</p>
+        <p>Court endorsements across all 50 states and Washington D.C. Collect 78 governorships &amp; mayoralties across 25 color sets, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? "150" : "270"} Electoral Votes</strong>, or lead the count on Election Day.</p>
       </div>
 
       <div class="setup-card">
@@ -112,6 +113,22 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
             <select id="opt-mode">
               <option value="standard" ${setupOptions.mode === "standard" ? "selected" : ""}>Standard (270 EV, full race)</option>
               <option value="blitz" ${setupOptions.mode === "blitz" ? "selected" : ""}>Blitz (150 EV + 3 starter props)</option>
+            </select>
+          </div>
+          <div class="opt-group">
+            <label for="opt-election">Election Day</label>
+            <select id="opt-election">
+              ${[30, 45, 60, 90]
+                .map((n) => `<option value="${n}" ${setupOptions.electionRound === n ? "selected" : ""}>After ${n} rounds</option>`)
+                .join("")}
+              <option value="0" ${!setupOptions.electionRound ? "selected" : ""}>Off (no time limit)</option>
+            </select>
+          </div>
+          <div class="opt-group">
+            <label for="opt-swing">Swing States</label>
+            <select id="opt-swing">
+              <option value="on" ${setupOptions.swingStates ? "selected" : ""}>On (most endorsements wins)</option>
+              <option value="off" ${!setupOptions.swingStates ? "selected" : ""}>Off (must own them all)</option>
             </select>
           </div>
           <div class="opt-group">
@@ -301,7 +318,8 @@ export function renderGameShell(state, uiState = {}) {
         </div>
       </div>
       <div class="topbar-stats">
-        <span class="stat-chip">Round ${state.round}</span>
+        <span class="stat-chip">Round ${state.round}${state.options.electionRound ? ` of ${state.options.electionRound}` : ""}</span>
+        ${state.phase !== "ended" && getRoundsLeft(state) <= 10 ? `<span class="stat-chip election">🗳️ ${getRoundsLeft(state) === 1 ? "Final round!" : `Election Day: ${getRoundsLeft(state)} rounds left`}</span>` : ""}
         <span class="stat-chip">Target: ${state.targetEV} EV</span>
         <span class="stat-chip pot">🎉 Donor Ball: ${formatMoney(state.donorBallPot)}</span>
       </div>
@@ -483,8 +501,12 @@ export function renderStateInspector(state, stateCode) {
 
   return `
     <p style="margin-top:0;font-size:13.5px">
-      <strong>${st.name}</strong> carries <strong>${st.ev} Electoral Votes</strong> and requires
-      <strong>${st.propsRequired} endorsement${st.propsRequired > 1 ? "s" : ""}</strong> to capture.
+      <strong>${st.name}</strong> carries <strong>${st.ev} Electoral Votes</strong> and
+      ${
+        st.propsRequired > 1 && state.options.swingStates
+          ? `has <strong>${st.propsRequired} endorsements</strong>. Once all are claimed, whoever holds the most wins it, and the governor breaks ties.`
+          : `requires <strong>${st.propsRequired} endorsement${st.propsRequired > 1 ? "s" : ""}</strong> to capture.`
+      }
       Status: <strong style="color:${winner ? winner.color : "var(--muted)"}">${winner ? `WON by ${escapeHtml(winner.name)}` : "Still Up for Grabs"}</strong>
     </p>
     <div class="list-grid">${cards}</div>
