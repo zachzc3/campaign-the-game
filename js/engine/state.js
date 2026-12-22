@@ -2,10 +2,12 @@
 
 import { STATES, ELECTORAL_VOTES_TO_WIN } from "../data/states.js";
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
+import { BOARD_TILES } from "../data/board.js";
+import { REGIONS, REGION_OF, getHomeStatePool } from "../data/regions.js";
 import { CAREER_MAP, NETWORKING_INCOME } from "../data/careers.js";
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS, INSPIRE_CARD } from "../data/cards.js";
 
-export const SAVE_KEY = "campaign_the_game_save_v2";
+export const SAVE_KEY = "campaign_the_game_save_v4" /* v4: forked board, so older saves no longer fit */;
 
 export const PLAYER_COLORS = [
   { id: "dem", name: "Royal Blue", hex: "#1d4ed8", light: "#dbeafe" },
@@ -20,6 +22,9 @@ export const DEFAULT_OPTIONS = {
   startingPropsPerPlayer: 0,
   auctions: true,
   electionRound: 60,      // Election Day: most EV wins after this round (0 = no limit)
+  homeStart: true,        // draw a free home state, start there, buy only in its region on lap one
+  contests: true,         // spend cash + approval on a dice-off for a rival endorsement
+  approvalPrices: true,   // approval changes what endorsements cost
   swingStates: true,      // split states go to whoever holds the most endorsements
   aiDifficulty: "competitive", // "casual" | "competitive" | "cutthroat"
   speed: "normal",        // "normal" | "fast"
@@ -76,12 +81,18 @@ export function createGameState(playerConfigs, rawOptions = {}) {
       approval: career.approval,
       position: 0,
       laps: 0,
+      homeState: null,
+      homeRegion: null,
+      homeIndex: null,
+      routes: {}, // fork id -> route id last chosen
+      firstLap: false,
       inJail: false,
       jailTurns: 0,
       skipTurns: 0,
       doublesStreak: 0,
       tradePermits: 3,
       tradedThisTurn: false,
+      contestedThisTurn: false,
       unplacedMilitaryBases: career.militaryBases || 0,
       protestCards: career.hasProtest ? 1 : 0,
       pardonCards: 0,
@@ -135,7 +146,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
   const octPool = OCTOBER_SURPRISES_DECK.filter((c) => !disabled.has(c.id));
 
   const state = {
-    version: 2,
+    version: 4,
     options,
     players,
     ownership,
@@ -175,9 +186,26 @@ export function createGameState(playerConfigs, rawOptions = {}) {
     aiTradeCooldown: 0,
   };
 
+  // Home states come from different regions, so candidates start spread across the country
+  if (options.homeStart) {
+    const regionIds = shuffle(Object.keys(REGIONS));
+    players.forEach((p, i) => {
+      p.homeRegion = regionIds[i];
+      p.homeState = shuffle(getHomeStatePool(p.homeRegion))[0];
+      const homeProps = getStateProperties(p.homeState).map((prop) => prop.id);
+      homeProps.forEach((id) => { state.ownership[id].ownerId = p.id; });
+      p.homeIndex = BOARD_TILES.findIndex((t) => homeProps.includes(t.propertyId));
+      p.position = p.homeIndex;
+      p.firstLap = true;
+      const st = STATES[p.homeState];
+      addLog(state, `🏠 ${p.name}: home state is ${st.name} (+${st.ev} EV) in the ${REGIONS[p.homeRegion].name}.`, "state_win");
+      state.pregameQueue.push({ playerId: p.id, type: "home_offers", count: 3 + (CAREER_MAP[p.careerId].startRandomProps || 0) });
+    });
+  }
+
   // Optional Blitz / quick-start random properties dealt evenly at start
   if (options.startingPropsPerPlayer > 0) {
-    const deck = shuffle(PROPERTIES.map((p) => p.id));
+    const deck = shuffle(PROPERTIES.map((p) => p.id).filter((id) => !state.ownership[id].ownerId));
     for (let k = 0; k < options.startingPropsPerPlayer; k++) {
       for (const p of players) {
         const pid = deck.pop();
@@ -195,7 +223,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
   // Populate pre-game career queue
   for (const p of players) {
     const career = CAREER_MAP[p.careerId];
-    if (career.startRandomProps > 0) {
+    if (career.startRandomProps > 0 && !options.homeStart) {
       state.pregameQueue.push({ playerId: p.id, type: "random_prop", count: career.startRandomProps });
     }
     if (career.chooseGovernor) {
@@ -332,6 +360,30 @@ export function getPropertyRent(state, propertyId) {
   return rent;
 }
 
+// What a player's approval is worth: endorsement prices and contest dice
+export function getApprovalTier(approval) {
+  if (approval <= -15) return { name: "Toxic", price: 1.2, contest: -2 };
+  if (approval <= -8) return { name: "Unpopular", price: 1.1, contest: -1 };
+  if (approval <= 7) return { name: "Steady", price: 1, contest: 0 };
+  if (approval <= 14) return { name: "Popular", price: 0.9, contest: 1 };
+  return { name: "Beloved", price: 0.8, contest: 2 };
+}
+
+export function getPurchasePrice(state, player, propertyId) {
+  const { cost } = PROPERTY_MAP[propertyId];
+  return state.options?.approvalPrices ? Math.round(cost * getApprovalTier(player.approval).price) : cost;
+}
+
+// On the first lap from home, only endorsements in the home region can be bought
+export function isOpenTo(state, player, propertyId) {
+  if (!player.firstLap || state.phase === "pregame") return true;
+  return REGION_OF[PROPERTY_MAP[propertyId].state] === player.homeRegion;
+}
+
+export function drawStartingOffers(state, count) {
+  return shuffle(PROPERTIES.map((p) => p.id).filter((id) => !state.ownership[id].ownerId)).slice(0, count);
+}
+
 export function getMortgageValue(propertyId) {
   return Math.round(PROPERTY_MAP[propertyId].cost * 0.5);
 }
@@ -351,7 +403,7 @@ export function getBuildCost(state, playerId, propertyId, isHQ = false) {
 }
 
 export function getNetworkingIncome(player) {
-  return NETWORKING_INCOME[Math.min(3, Math.max(0, player.networking))] || 100;
+  return NETWORKING_INCOME[Math.min(3, Math.max(0, player.networking))] || NETWORKING_INCOME[0];
 }
 
 // Standings order: most EV, then highest approval, then most cash

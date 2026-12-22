@@ -48,7 +48,7 @@ export const CAREERS = [
     startSpecialCards: 0,
     militaryBases: 0,
     hasProtest: false,
-    summary: "Level 2 Networking ($200M/lap!) • +$100M starting war chest.",
+    summary: "Level 2 Networking ($135M/lap!) • +$100M starting war chest.",
   },
   {
     id: "public_organizer",
@@ -186,7 +186,8 @@ export const VICE_PRESIDENTS = [
   },
 ];
 
-export const NETWORKING_INCOME = [100, 150, 200, 250]; // $M per FEC quarter lap
+export const NETWORKING_INCOME = [65, 100, 135, 170]; // $M per FEC quarter lap
+export const VP_UNLOCK_LAPS = 4;
 export const NETWORKING_UPGRADE_COST = {
   0: 250,  // 0 -> 1
   1: 500,  // 1 -> 2

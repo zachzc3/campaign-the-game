@@ -2,23 +2,29 @@
 
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
 import { NETWORKING_UPGRADE_COST } from "../data/careers.js";
-import { calculatePlayerEV, getCurrentPlayer, getPlayerById, getPlayerProperties, getRoundsLeft, getStateControl, previewStateControl } from "./state.js";
+import { calculatePlayerEV, getCurrentPlayer, getPlayerById, getPlayerProperties, getPropertyRent, getPurchasePrice, getRoundsLeft, getStateControl, isOpenTo, ownsFullSet, previewStateControl } from "./state.js";
+import { BOARD_TILES } from "../data/board.js";
+import { STATES } from "../data/states.js";
+import { getRouteOptions, landingOnRoute } from "./routes.js";
+import { canContest, getContestBlock, getContestCost, getContestOdds, getContestTargets, previewContest } from "./contest.js";
 import { buildStructure, canBuildOnProperty, executeTrade, mortgageProperty, sellStructure, upgradeNetworking } from "./rules.js";
 
 function diffProfile(state) {
   const d = state.options?.aiDifficulty || "competitive";
   if (d === "casual") {
-    return { buffer: 220, auctionMult: 0.9, tradeAccept: 1.08, tradeProposeChance: 0.12 };
+    return { buffer: 220, auctionMult: 0.9, tradeAccept: 1.08, tradeProposeChance: 0.12, contestChance: 0.12, minOdds: 0.45 };
   }
   if (d === "cutthroat") {
-    return { buffer: 60, auctionMult: 1.3, tradeAccept: 0.92, tradeProposeChance: 0.35 };
+    return { buffer: 60, auctionMult: 1.3, tradeAccept: 0.92, tradeProposeChance: 0.35, contestChance: 0.45, minOdds: 0.25 };
   }
-  return { buffer: 120, auctionMult: 1.12, tradeAccept: 0.97, tradeProposeChance: 0.22 };
+  return { buffer: 120, auctionMult: 1.12, tradeAccept: 0.97, tradeProposeChance: 0.22, contestChance: 0.25, minOdds: 0.35 };
 }
 
 export function aiShouldBuyProperty(state, player, propertyId) {
   const prop = PROPERTY_MAP[propertyId];
-  if (!prop || player.cash < prop.cost) return false;
+  if (!prop) return false;
+  const price = getPurchasePrice(state, player, propertyId);
+  if (player.cash < price) return false;
   const prof = diffProfile(state);
 
   const winnerIfBought = previewStateControl(state, propertyId, player.id);
@@ -26,13 +32,13 @@ export function aiShouldBuyProperty(state, player, propertyId) {
 
   const setProps = getSetProperties(prop.setId);
   const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
-  if (ownedInSet + 1 === setProps.length && player.cash >= prop.cost + 40) return true;
+  if (ownedInSet + 1 === setProps.length && player.cash >= price + 40) return true;
 
   // Don't hand a rival the state by claiming its last endorsement (casual bots miss this)
   if (winnerIfBought !== "mixed" && state.options?.aiDifficulty !== "casual") return false;
 
   // Leftover cash is worthless on Election Day, so spend freely near the end
-  return player.cash - prop.cost >= prof.buffer || state.round <= 4 || getRoundsLeft(state) <= 10;
+  return player.cash - price >= prof.buffer || state.round <= 4 || getRoundsLeft(state) <= 10;
 }
 
 export function aiAuctionBid(state, player, propertyId, currentBid) {
@@ -40,8 +46,11 @@ export function aiAuctionBid(state, player, propertyId, currentBid) {
   if (!prop) return null;
   const prof = diffProfile(state);
 
+  const winnerIfBought = previewStateControl(state, propertyId, player.id);
+  if (winnerIfBought && winnerIfBought !== "mixed" && winnerIfBought !== player.id && state.options?.aiDifficulty !== "casual") return null;
+
   let maxBid = prop.cost * prof.auctionMult;
-  if (previewStateControl(state, propertyId, player.id) === player.id) maxBid *= 1.35;
+  if (winnerIfBought === player.id) maxBid *= 1.35;
 
   const setProps = getSetProperties(prop.setId);
   const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
@@ -54,7 +63,7 @@ export function aiAuctionBid(state, player, propertyId, currentBid) {
 }
 
 export function aiChooseGovernor(state, player) {
-  const govs = PROPERTIES.filter((p) => p.role === "governor" && !state.ownership[p.id].ownerId && player.cash >= p.cost);
+  const govs = PROPERTIES.filter((p) => p.role === "governor" && !state.ownership[p.id].ownerId && player.cash >= getPurchasePrice(state, player, p.id));
   if (govs.length === 0) return null;
   const preferred = ["sc_gov", "al_gov", "la_gov", "ky_gov", "ok_gov", "or_gov", "ca_gov"];
   for (const id of preferred) {
@@ -127,6 +136,32 @@ export function aiDoPostMoveActions(state, player) {
   }
 }
 
+// Rough value in $M of stopping on a space: open endorsements are good, rival turf is bad
+function spaceValue(state, player, index) {
+  const tile = BOARD_TILES[index];
+  if (tile.type !== "property") return tile.corner === "donor" ? state.donorBallPot : 0;
+  const slot = state.ownership[tile.propertyId];
+  if (slot.ownerId === player.id) return ownsFullSet(state, player.id, PROPERTY_MAP[tile.propertyId].setId) ? 40 : 0;
+  if (slot.ownerId) return -getPropertyRent(state, tile.propertyId);
+  if (!isOpenTo(state, player, tile.propertyId) || player.cash < getPurchasePrice(state, player, tile.propertyId)) return 0;
+  const { ev, propsRequired } = STATES[PROPERTY_MAP[tile.propertyId].state];
+  return (ev / propsRequired) * 12;
+}
+
+// Pick a route by where this roll lands, what lies ahead, and how long it takes
+export function aiChooseRoute(state, player, fork, steps) {
+  const AVERAGE_ROLL = 7;
+  const COST_PER_SPACE = 3; // a longer lap delays income
+  const scored = getRouteOptions(player, fork).map((route) => {
+    const spaces = Array.from({ length: route.length }, (_, i) => spaceValue(state, player, route.start + i));
+    const average = spaces.reduce((a, b) => a + b, 0) / route.length;
+    const laterStops = Math.max(0, route.length / AVERAGE_ROLL - 1);
+    const landing = spaceValue(state, player, landingOnRoute(player, steps, fork, route.id));
+    return { id: route.id, score: landing + average * laterStops - route.length * COST_PER_SPACE };
+  });
+  return scored.sort((a, b) => b.score - a.score)[0].id;
+}
+
 export function aiChooseVP(state) {
   const priority = [
     "vp_tech_mogul",
@@ -186,6 +221,29 @@ export function aiEvaluateTrade(state, toPlayer, giveProps, receiveProps, cashDe
   for (const pid of receiveProps) outgoing += valueOf(pid, false);
 
   return incoming >= outgoing * prof.tradeAccept;
+}
+
+// Pick a rival endorsement worth a dice-off, or null. Values EV gained plus EV taken from the leader.
+export function aiChooseContest(state, player) {
+  if (getContestBlock(state, player)) return null;
+  const prof = diffProfile(state);
+  const lastPush = getRoundsLeft(state) <= 5;
+  if (!lastPush && (player.approval <= -9 || Math.random() > prof.contestChance)) return null;
+
+  const evs = state.players.filter((p) => p.id !== player.id).map((p) => ({ id: p.id, ev: calculatePlayerEV(state, p.id).ev }));
+  const topRival = evs.sort((a, b) => b.ev - a.ev)[0];
+  const reserve = lastPush ? 0 : prof.buffer + 150; // keep enough to buy open endorsements
+  let best = null;
+  for (const prop of getContestTargets(state, player)) {
+    if (!canContest(state, player, prop.id).ok || player.cash - getContestCost(prop.id) < reserve) continue;
+    const odds = getContestOdds(state, player, prop.id);
+    if (odds < prof.minOdds) continue;
+    const change = previewContest(state, player, prop.id);
+    const value = change[player.id] - Math.min(0, change[topRival.id]) * 0.6;
+    const score = odds * value;
+    if (value > 0 && (!best || score > best.score)) best = { id: prop.id, score };
+  }
+  return best?.id || null;
 }
 
 // Look for a smart proactive trade the AI can propose to another player (prefers human to make it exciting!)

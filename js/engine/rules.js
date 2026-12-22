@@ -1,9 +1,11 @@
 // Core game rules and mutations (pure state transitions)
 
-import { BOARD_SIZE, BOARD_TILES, CORNER_INDICES } from "../data/board.js";
+import { BOARD_TILES, CORNER_INDICES } from "../data/board.js";
 import { PROPERTY_MAP, getSetProperties } from "../data/properties.js";
+import { REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
-import { NETWORKING_UPGRADE_COST, VICE_PRESIDENTS } from "../data/careers.js";
+import { NETWORKING_UPGRADE_COST, VICE_PRESIDENTS, VP_UNLOCK_LAPS } from "../data/careers.js";
+import { nextTile, passesHome } from "./routes.js";
 import {
   addLog,
   calculatePlayerEV,
@@ -17,10 +19,12 @@ import {
   getNetworkingIncome,
   getPlayerById,
   getPropertyRent,
+  getPurchasePrice,
   getRoundsLeft,
   getStateControl,
   getUnmortgageCost,
   holdElection,
+  isOpenTo,
   ownsFullSet,
   recordEvSnapshot,
 } from "./state.js";
@@ -51,22 +55,51 @@ export function sendToJail(state, player, reason = "Indicted!") {
   addLog(state, `⚖️ ${player.name} is sent to Federal Detention (${reason}).`, "jail");
 }
 
-export function awardLapIfPassed(state, player, oldPos, newPos, forceAward = false) {
-  if (forceAward || newPos < oldPos) {
-    player.laps += 1;
-    const income = getNetworkingIncome(player);
-    player.cash += income;
-    addLog(
-      state,
-      `💵 ${player.name} completes FEC Quarter #${player.laps} and collects ${formatMoney(income)} (Networking Lv.${player.networking}).`,
-      "money"
-    );
-    if (player.laps >= 3 && !player.vpChosen && !player.vpPromptShown && state.availableVPs.length > 0) {
-      player.vpPromptShown = true;
-      return "vp_unlocked";
-    }
+// The first lap ends when a candidate gets back around to their home state
+function finishFirstLap(state, player) {
+  player.firstLap = false;
+  addLog(state, `🏠 ${player.name} is back home in ${STATES[player.homeState].name}. The whole country is open!`, "state_win");
+}
+
+function awardLap(state, player) {
+  player.laps += 1;
+  const income = getNetworkingIncome(player);
+  player.cash += income;
+  addLog(
+    state,
+    `💵 ${player.name} completes FEC Quarter #${player.laps} and collects ${formatMoney(income)} (Networking Lv.${player.networking}).`,
+    "money"
+  );
+  if (player.laps >= VP_UNLOCK_LAPS && !player.vpChosen && !player.vpPromptShown && state.availableVPs.length > 0) {
+    player.vpPromptShown = true;
+    return "vp_unlocked";
   }
   return null;
+}
+
+export function chooseRoute(state, player, fork, routeId) {
+  player.routes[fork.id] = routeId;
+  const route = fork.routes.find((r) => r.id === routeId);
+  addLog(state, `🧭 ${player.name} takes the ${route.name} route.`);
+}
+
+// Move one space forward, following the player's chosen route at forks
+export function stepPlayer(state, player) {
+  player.position = nextTile(player, player.position);
+  if (player.firstLap && player.position === player.homeIndex) finishFirstLap(state, player);
+  return player.position === CORNER_INDICES.fec ? awardLap(state, player) : null;
+}
+
+export function movePlayerBy(state, player, steps) {
+  let vpEvent = null;
+  for (let i = 0; i < steps; i++) vpEvent = stepPlayer(state, player) || vpEvent;
+  return vpEvent;
+}
+
+// Card jumps travel forward, so they can finish a first lap too
+function jumpTo(state, player, target) {
+  if (player.firstLap && passesHome(player, target)) finishFirstLap(state, player);
+  player.position = target;
 }
 
 export function buyProperty(state, playerId, propertyId, customPrice = null) {
@@ -76,7 +109,10 @@ export function buyProperty(state, playerId, propertyId, customPrice = null) {
   if (!player || !prop || !slot || slot.ownerId) {
     return { ok: false, error: "Property unavailable." };
   }
-  const price = customPrice !== null ? customPrice : prop.cost;
+  if (!isOpenTo(state, player, propertyId)) {
+    return { ok: false, error: "Not open until you finish your first lap." };
+  }
+  const price = customPrice !== null ? customPrice : getPurchasePrice(state, player, propertyId);
   if (player.cash < price) {
     return { ok: false, error: "Insufficient funds." };
   }
@@ -121,7 +157,7 @@ export function buyProperty(state, playerId, propertyId, customPrice = null) {
   return { ok: true, gainedEV, newEV: after.ev, rivalWinnerId };
 }
 
-function announceStateWin(state, playerId, stateCode) {
+export function announceStateWin(state, playerId, stateCode) {
   const winner = getPlayerById(state, playerId);
   const st = STATES[stateCode];
   if (winner.stats) winner.stats.statesCaptured += 1;
@@ -398,16 +434,15 @@ export function applyInstantCardEffect(state, player, effect) {
     addLog(state, `${player.name} triggers an Opposition Audit on all rivals!`, "special");
   }
   if (effect.moveToCorner === "donor") {
-    player.position = CORNER_INDICES.donor;
+    jumpTo(state, player, CORNER_INDICES.donor);
     const pot = state.donorBallPot;
     player.cash += pot;
     state.donorBallPot = 200;
     addLog(state, `🎉 ${player.name} flies to the Donor Ball and collects ${formatMoney(pot)}! Pot replenished to $200M.`, "money");
   }
   if (effect.moveToCorner === "fec") {
-    const oldPos = player.position;
-    player.position = CORNER_INDICES.fec;
-    awardLapIfPassed(state, player, oldPos, 0, true);
+    jumpTo(state, player, CORNER_INDICES.fec);
+    awardLap(state, player);
   }
   if (effect.drawSpecial) {
     for (let i = 0; i < effect.drawSpecial; i++) {
@@ -504,6 +539,13 @@ export function resolveLanding(state, player) {
   if (tile.type === "property") {
     const prop = PROPERTY_MAP[tile.propertyId];
     const slot = state.ownership[tile.propertyId];
+    if (!slot.ownerId && !isOpenTo(state, player, tile.propertyId)) {
+      return {
+        kind: "info",
+        title: `${prop.name}: Not Open Yet`,
+        text: `On your first lap you can only buy in the ${REGIONS[player.homeRegion].name}. Get back to ${STATES[player.homeState].name} to open up the whole country.`,
+      };
+    }
     if (!slot.ownerId) {
       return { kind: "buy_property", propertyId: tile.propertyId, prop };
     }
@@ -561,6 +603,7 @@ export function advanceTurn(state) {
   if (state.phase === "ended") return;
   const current = getCurrentPlayer(state);
   current.tradedThisTurn = false;
+  current.contestedThisTurn = false;
   current.doublesStreak = 0;
 
   let nextIdx = (state.turnIndex + 1) % state.players.length;
@@ -588,12 +631,4 @@ export function advanceTurn(state) {
     addLog(state, `⏭️ ${nextPlayer.name} loses this turn due to a prior penalty.`, "jail");
     advanceTurn(state);
   }
-}
-
-export function movePlayerBy(state, player, steps) {
-  const oldPos = player.position;
-  const newPos = (oldPos + steps) % BOARD_SIZE;
-  player.position = newPos;
-  const vpEvent = awardLapIfPassed(state, player, oldPos, newPos, false);
-  return { oldPos, newPos, vpEvent };
 }

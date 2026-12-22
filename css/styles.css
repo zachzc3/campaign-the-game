@@ -340,7 +340,7 @@ button:disabled {
   }
 }
 
-/* ==================== 96-TILE PERIMETER BOARD ==================== */
+/* ==================== FORKED BOARD ==================== */
 .board-wrap {
   background: var(--cream);
   border-radius: 14px;
@@ -352,14 +352,98 @@ button:disabled {
 
 .board-grid {
   display: grid;
-  grid-template-columns: 58px repeat(23, minmax(29px, 1fr)) 58px;
-  grid-template-rows: 58px repeat(23, minmax(29px, 1fr)) 58px;
+  grid-template-columns: 56px 56px minmax(0, 1fr) 56px 56px;
+  grid-template-rows: 58px minmax(0, 1fr) 58px;
   gap: 1.5px;
   background: #bfb395;
   border: 2px solid var(--navy);
   min-width: 785px;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 10 / 9;
   position: relative;
+}
+
+.board-strip,
+.board-corner {
+  display: flex;
+  gap: 1.5px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.board-strip > .tile,
+.board-corner > .tile {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.at-donor { grid-area: 1 / 1 / 2 / 3; }
+.edge-top { grid-area: 1 / 3; }
+.at-audit { grid-area: 1 / 4 / 2 / 6; }
+.at-jail { grid-area: 3 / 1 / 4 / 3; }
+.edge-bottom { grid-area: 3 / 3; flex-direction: row-reverse; }
+.at-fec { grid-area: 3 / 4 / 4 / 6; }
+.left-outer { grid-area: 2 / 1; flex-direction: column-reverse; }
+.left-inner { grid-area: 2 / 2; flex-direction: column-reverse; }
+.right-inner { grid-area: 2 / 4; flex-direction: column; }
+.right-outer { grid-area: 2 / 5; flex-direction: column; }
+
+.lane-name {
+  flex: none;
+  padding: 3px 1px;
+  background: var(--navy);
+  color: #fde68a;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  text-align: center;
+}
+
+/* ==================== ROUTE PICKER ==================== */
+.route-choices {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.route-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 2px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.route-card:hover,
+.route-card:focus-visible {
+  border-color: var(--gold);
+  background: #fffbeb;
+}
+
+.route-name {
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.route-facts {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+@media (max-width: 640px) {
+  .route-choices {
+    grid-template-columns: 1fr;
+  }
 }
 
 .tile {
@@ -510,8 +594,9 @@ button:disabled {
 
 /* ==================== CENTER ARENA ==================== */
 .board-center {
-  grid-column: 2 / 25;
-  grid-row: 2 / 25;
+  grid-area: 2 / 3;
+  min-width: 0;
+  min-height: 0;
   background: linear-gradient(160deg, #faf6ea 0%, #f1ead6 100%);
   display: flex;
   flex-direction: column;
@@ -1429,4 +1514,83 @@ button:disabled {
   .en-live span {
     animation: none;
   }
+}
+
+/* ==================== CONTESTS ==================== */
+.contest-sides {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.contest-side {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 8px;
+  border: 2px solid var(--border);
+  border-top: 6px solid var(--p-color);
+  border-radius: 12px;
+  background: #fff;
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.contest-side.won {
+  border-color: var(--gold);
+  border-top-color: var(--p-color);
+  background: var(--gold-soft);
+}
+
+.contest-total {
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.contest-vs {
+  font-weight: 800;
+  color: var(--muted);
+}
+
+.log-item.contest {
+  border-left-color: var(--crimson);
+}
+
+/* ==================== HOME STATES ==================== */
+.tile.locked > .tile-bar,
+.tile.locked > .tile-label {
+  opacity: 0.35;
+}
+
+.tile-home {
+  position: absolute;
+  left: 2px;
+  bottom: 1px;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.home-reveal {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--p-color);
+  color: #fff;
+  text-align: center;
+}
+
+.home-label {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.home-name {
+  margin: 2px 0 4px;
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: 30px;
+  font-weight: 800;
 }

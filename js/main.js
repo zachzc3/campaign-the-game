@@ -1,9 +1,9 @@
 // Main application controller for Campaign: The Game (v2)
 
-import { BOARD_SIZE, BOARD_TILES } from "./data/board.js";
+import { BOARD_TILES } from "./data/board.js";
 import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS } from "./data/properties.js";
 import { STATES } from "./data/states.js";
-import { VICE_PRESIDENTS } from "./data/careers.js";
+import { VICE_PRESIDENTS, NETWORKING_INCOME, VP_UNLOCK_LAPS } from "./data/careers.js";
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS } from "./data/cards.js";
 import {
   DEFAULT_OPTIONS,
@@ -12,12 +12,16 @@ import {
   createGameState,
   formatMoney,
   getCurrentPlayer,
+  drawStartingOffers,
+  getApprovalTier,
   getPlayerById,
   getPlayerProperties,
   getPropertyRent,
+  getPurchasePrice,
   getStandings,
   getStateControl,
   hasSavedGame,
+  isOpenTo,
   loadGameState,
   previewStateControl,
   saveGameState,
@@ -26,12 +30,13 @@ import {
   advanceTurn,
   applyInstantCardEffect,
   awardAuction,
-  awardLapIfPassed,
   buyProperty,
   buildStructure,
+  chooseRoute,
   chooseVicePresident,
   executeTrade,
   mortgageProperty,
+  movePlayerBy,
   payToPot,
   placeMilitaryBase,
   resolveLanding,
@@ -39,14 +44,19 @@ import {
   sellMilitaryBase,
   sellStructure,
   sendToJail,
+  stepPlayer,
   unmortgageProperty,
   upgradeNetworking,
   useInspireCard,
 } from "./engine/rules.js";
+import { BID_STEP, finishBotBidding, getOpeningPrice, raiseByBot } from "./engine/auction.js";
+import { contestProperty } from "./engine/contest.js";
+import { forkAhead, getRouteOptions } from "./engine/routes.js";
 import {
-  aiAuctionBid,
+  aiChooseContest,
   aiChooseGovernor,
   aiChooseMilitaryBaseTargets,
+  aiChooseRoute,
   aiChooseVP,
   aiDoPostMoveActions,
   aiEvaluateTrade,
@@ -61,9 +71,13 @@ import {
 import {
   escapeHtml,
   renderBuildModalBody,
+  renderContestBody,
+  renderContestResult,
   renderDeedCard,
   renderGameShell,
+  renderHomeBody,
   renderMyPropertiesBody,
+  renderRouteBody,
   renderSetupScreen,
   renderStateInspector,
 } from "./ui/render.js";
@@ -109,6 +123,7 @@ function persist() {
 function renderSetup() {
   closeModal();
   gameState = null;
+  uiState = { ...uiState, diceRolling: false, moving: false, hoppingPlayerId: null };
   let savedMeta = null;
   if (hasSavedGame()) {
     const saved = loadGameState();
@@ -179,6 +194,12 @@ function renderSetup() {
   });
   document.getElementById("opt-election")?.addEventListener("change", (e) => {
     setupOptions.electionRound = Number(e.target.value);
+  });
+  document.getElementById("opt-home")?.addEventListener("change", (e) => {
+    setupOptions.homeStart = e.target.value === "on";
+  });
+  document.getElementById("opt-contests")?.addEventListener("change", (e) => {
+    setupOptions.contests = e.target.value === "on";
   });
   document.getElementById("opt-swing")?.addEventListener("change", (e) => {
     setupOptions.swingStates = e.target.value === "on";
@@ -256,6 +277,7 @@ function renderGame() {
     }
     renderGame();
   });
+  document.getElementById("btn-open-contest")?.addEventListener("click", openContestModal);
   document.getElementById("btn-open-trade")?.addEventListener("click", openTradeModal);
   document.getElementById("btn-open-props")?.addEventListener("click", openMyPropertiesModal);
   document.getElementById("btn-use-inspire")?.addEventListener("click", () => {
@@ -354,10 +376,10 @@ function renderGame() {
 
 function getTileHelp(tile) {
   if (tile.type === "corner") {
-    if (tile.corner === "fec") return "FEC Quarter (Start). Collect Networking income ($100M–$250M). Build on any complete set.";
+    if (tile.corner === "fec") return `FEC Quarter. Collect Networking income (${formatMoney(NETWORKING_INCOME[0])} to ${formatMoney(NETWORKING_INCOME.at(-1))}). Build on any complete set.`;
     if (tile.corner === "donor") return "Donor Ball! Collect the entire pot; banker refills it to $200M.";
-    if (tile.corner === "jail") return "Federal Detention. Visiting? Build freely. Indicted? Pay $50M, use Pardon, or roll doubles.";
-    if (tile.corner === "audit") return "FEC Audit. Pay compliance fee to the Donor Ball pot (lower if approval is high).";
+    if (tile.corner === "jail") return "Fork: Midwest or Sun Belt. Federal Detention. Visiting? Build freely. Indicted? Pay $50M, use Pardon, or roll doubles.";
+    if (tile.corner === "audit") return "Fork: Northeast or West. FEC Audit. Pay compliance fee to the Donor Ball pot (lower if approval is high).";
   }
   if (tile.type === "leak") return "Draw a mandatory Leak card! Public Approval shifts your dice odds.";
   if (tile.type === "october") return "Draw an October Surprise! Choose risk/reward or play it safe.";
@@ -365,18 +387,46 @@ function getTileHelp(tile) {
   return "";
 }
 
+// ==================== FORKS ====================
+// Ask for a route if this roll passes a fork with a real choice, then carry on
+function withRoute(player, steps, onReady) {
+  const fork = forkAhead(player, steps);
+  if (!fork) return onReady();
+  const options = getRouteOptions(player, fork);
+  if (options.length === 1) {
+    chooseRoute(gameState, player, fork, options[0].id);
+    return onReady();
+  }
+  uiState.moving = true;
+  renderGame();
+  showModal({
+    title: `🧭 ${escapeHtml(player.name)}: Pick Your Route`,
+    body: renderRouteBody(gameState, player, fork, steps),
+    dismissible: false,
+    onMount: (el) => {
+      el.querySelectorAll("[data-route]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          uiState.moving = false;
+          closeModal();
+          chooseRoute(gameState, player, fork, btn.dataset.route);
+          onReady();
+        });
+      });
+    },
+  });
+}
+
 // ==================== STEP-BY-STEP HOP ANIMATION ====================
 function animateMovePlayer(player, steps, onComplete) {
   const fast = gameState.options?.speed === "fast";
   if (fast || steps <= 0) {
-    const oldPos = player.position;
-    player.position = (oldPos + steps) % BOARD_SIZE;
-    const vpEvent = awardLapIfPassed(gameState, player, oldPos, player.position, false);
+    const vpEvent = movePlayerBy(gameState, player, steps);
     renderGame();
     onComplete(vpEvent);
     return;
   }
 
+  const game = gameState;
   uiState.moving = true;
   uiState.hoppingPlayerId = player.id;
   let remaining = steps;
@@ -384,10 +434,8 @@ function animateMovePlayer(player, steps, onComplete) {
   const stepMs = Math.max(55, Math.min(130, 950 / steps));
 
   const tick = () => {
-    if (!gameState) return;
-    const oldPos = player.position;
-    player.position = (oldPos + 1) % BOARD_SIZE;
-    const ev = awardLapIfPassed(gameState, player, oldPos, player.position, false);
+    if (gameState !== game) return;
+    const ev = stepPlayer(gameState, player);
     if (ev === "vp_unlocked") vpUnlocked = ev;
     remaining -= 1;
     renderGame();
@@ -423,6 +471,18 @@ function processPregameQueue() {
     return processPregameQueue();
   }
 
+  if (item.type === "home_offers") {
+    const offers = drawStartingOffers(gameState, item.count);
+    if (player.isAI) {
+      for (const id of offers) {
+        if (aiShouldBuyProperty(gameState, player, id)) buyProperty(gameState, player.id, id);
+      }
+      renderGame();
+      return setTimeout(processPregameQueue, 260);
+    }
+    return openHomeModal(player, offers);
+  }
+
   if (item.type === "random_prop") {
     const remaining = item.count;
     const unowned = PROPERTIES.filter((p) => !gameState.ownership[p.id].ownerId);
@@ -438,13 +498,13 @@ function processPregameQueue() {
 
     showModal({
       title: `${player.name}: Starting Endorsement Offer`,
-      body: `<p style="margin-top:0">Your <strong>${player.careerName}</strong> career lets you optionally buy this random property before turn 1:</p>${renderDeedCard(gameState, pick.id)}`,
+      body: `<p style="margin-top:0">Your <strong>${player.careerName}</strong> career lets you optionally buy this random property before turn 1:</p>${renderDeedCard(gameState, pick.id)}${approvalPriceNote(player, pick)}`,
       dismissible: false,
       buttons: [
         {
-          label: `Buy for ${formatMoney(pick.cost)}`,
+          label: `Buy for ${formatMoney(getPurchasePrice(gameState, player, pick.id))}`,
           cls: "btn-emerald",
-          disabled: player.cash < pick.cost,
+          disabled: player.cash < getPurchasePrice(gameState, player, pick.id),
           onClick: () => {
             const res = buyProperty(gameState, player.id, pick.id);
             if (res.gainedEV > 0) { playStateWin(); showToast(`⭐ ${player.name} won ${STATES[pick.state].name}!`, true); }
@@ -485,8 +545,8 @@ function processPregameQueue() {
             (g) => `
           <div class="prop-item">
             <strong>${g.name}</strong>
-            <span>Cost: ${formatMoney(g.cost)}</span>
-            <button class="btn btn-sm btn-emerald" data-pick-gov="${g.id}" ${player.cash < g.cost ? "disabled" : ""}>Buy</button>
+            <span>Cost: ${formatMoney(getPurchasePrice(gameState, player, g.id))}</span>
+            <button class="btn btn-sm btn-emerald" data-pick-gov="${g.id}" ${player.cash < getPurchasePrice(gameState, player, g.id) ? "disabled" : ""}>Buy</button>
           </div>`
           )
           .join("")}
@@ -527,6 +587,27 @@ function processPregameQueue() {
   }
 }
 
+function openHomeModal(player, offers) {
+  showModal({
+    title: `${player.name}: Welcome Home`,
+    body: renderHomeBody(gameState, player, offers),
+    wide: true,
+    dismissible: false,
+    buttons: [{ label: "Continue →", cls: "btn-primary", onClick: processPregameQueue }],
+    onMount: (el) => {
+      el.querySelectorAll("[data-offer]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const res = buyProperty(gameState, player.id, btn.dataset.offer);
+          if (res.gainedEV > 0) playStateWin();
+          else playCash();
+          renderGame();
+          openHomeModal(player, offers);
+        });
+      });
+    },
+  });
+}
+
 function openPlaceMilitaryBaseModal(player, onDone) {
   const candidates = PROPERTIES.filter((p) => !gameState.ownership[p.id].militaryBase);
   const body = `
@@ -565,34 +646,60 @@ function openPlaceMilitaryBaseModal(player, onDone) {
 }
 
 // ==================== AUCTION MODAL ====================
-function openAuctionModal(propertyId, onDone) {
+function settleAuction(propertyId, price, leaderId) {
   const prop = PROPERTY_MAP[propertyId];
-  let currentBid = Math.max(10, Math.round(prop.cost * 0.4));
+  if (!leaderId) {
+    addLog(gameState, `🔨 Auction ended with no buyer for ${prop.name}.`);
+    return `No one bid on ${prop.shortName}`;
+  }
+  const winner = getPlayerById(gameState, leaderId);
+  const res = awardAuction(gameState, leaderId, propertyId, price);
+  toastRivalWin(res, prop);
+  if (res.gainedEV > 0) {
+    playStateWin();
+    showToast(`⭐ ${winner.name} won ${STATES[prop.state].name} at auction!`, true);
+  } else {
+    playCash();
+  }
+  return `🔨 ${winner.name} won ${prop.shortName} at auction for ${formatMoney(price)}`;
+}
+
+function getHumanBidders(propertyId) {
+  return gameState.players.filter((p) => !p.isAI && isOpenTo(gameState, p, propertyId));
+}
+
+function openAuctionModal(propertyId, onDone, intro = "") {
+  const prop = PROPERTY_MAP[propertyId];
+  // Bots answer every bid, so a human left leading has outbid them all
+  let price = getOpeningPrice(propertyId);
   let leaderId = null;
-  let roundCount = 0;
+  const letBotAnswer = () => {
+    const raise = raiseByBot(gameState, propertyId, price, leaderId);
+    if (raise) ({ price, leaderId } = raise);
+  };
+  letBotAnswer();
 
   const renderAuction = () => {
     const leader = leaderId ? getPlayerById(gameState, leaderId) : null;
-    const humanPlayers = gameState.players.filter((p) => !p.isAI);
+    const humanLeads = Boolean(leader && !leader.isAI);
     const body = `
+      ${intro ? `<p style="margin-top:0;text-align:center">${escapeHtml(intro)}</p>` : ""}
       ${renderDeedCard(gameState, propertyId)}
       <div style="text-align:center;margin:10px 0">
-        <div style="font-size:13px;color:var(--muted)">Current Highest Bid</div>
-        <div style="font-size:28px;font-weight:900;color:var(--navy)">${formatMoney(currentBid)}</div>
-        <div style="font-size:13px;font-weight:700;color:${leader ? leader.color : "var(--muted)"}">
-          ${leader ? `Leader: ${escapeHtml(leader.name)}` : "No bids yet — starting bid shown"}
-        </div>
+        <div style="font-size:13px;color:var(--muted)">${leader ? "Highest bid" : "No bids yet. Bidding starts from"}</div>
+        <div style="font-size:28px;font-weight:900;color:var(--navy)">${formatMoney(price)}</div>
+        ${leader ? `<div style="font-size:13px;font-weight:700;color:${leader.color}">${escapeHtml(leader.name)}</div>` : ""}
       </div>
       <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">
-        ${humanPlayers
+        ${getHumanBidders(propertyId)
+          .filter((hp) => hp.id !== leaderId)
           .map(
             (hp) => `
-          <button class="btn btn-sm btn-emerald" data-bid="${hp.id}" ${hp.cash < currentBid + 10 ? "disabled" : ""}>
-            ${escapeHtml(hp.name)}: Bid ${formatMoney(currentBid + 10)}
+          <button class="btn btn-sm btn-emerald" data-bid="${hp.id}" ${hp.cash < price + BID_STEP ? "disabled" : ""}>
+            ${escapeHtml(hp.name)}: Bid ${formatMoney(price + BID_STEP)}
           </button>`
           )
           .join("")}
-        <button class="btn btn-sm btn-navy" id="btn-ai-bid-round">Let AI Bid</button>
       </div>
     `;
 
@@ -602,21 +709,13 @@ function openAuctionModal(propertyId, onDone) {
       dismissible: false,
       buttons: [
         {
-          label: leader ? `Sell to ${leader.name} (${formatMoney(currentBid)})` : "No Sale (Skip)",
-          cls: leader ? "btn-primary" : "btn-ghost",
+          label: humanLeads ? `Sell to ${escapeHtml(leader.name)} (${formatMoney(price)})` : "Stop Bidding",
+          cls: humanLeads ? "btn-primary" : "btn-ghost",
           onClick: () => {
-            if (leaderId) {
-              const res = awardAuction(gameState, leaderId, propertyId, currentBid);
-              toastRivalWin(res, prop);
-              if (res.gainedEV > 0) {
-                playStateWin();
-                showToast(`⭐ ${getPlayerById(gameState, leaderId).name} won ${STATES[prop.state].name} at auction!`, true);
-              } else {
-                playCash();
-              }
-            } else {
-              addLog(gameState, `🔨 Auction ended with no buyer for ${prop.name}.`);
-            }
+            // Once the humans drop out, the bots settle it between themselves
+            if (!humanLeads) ({ price, leaderId } = finishBotBidding(gameState, propertyId, price, leaderId));
+            const summary = settleAuction(propertyId, price, leaderId);
+            if (!humanLeads) showToast(summary);
             persist();
             onDone();
           },
@@ -626,39 +725,11 @@ function openAuctionModal(propertyId, onDone) {
         el.querySelectorAll("[data-bid]").forEach((btn) => {
           btn.addEventListener("click", () => {
             leaderId = btn.dataset.bid;
-            currentBid += 10;
+            price += BID_STEP;
             playCash();
-            // Let AIs counter once
-            let countered = false;
-            for (const ai of gameState.players.filter((p) => p.isAI && p.id !== leaderId)) {
-              const bid = aiAuctionBid(gameState, ai, propertyId, currentBid);
-              if (bid) {
-                currentBid = bid;
-                leaderId = ai.id;
-                countered = true;
-                break;
-              }
-            }
-            if (countered) showToast(`${getPlayerById(gameState, leaderId).name} bids ${formatMoney(currentBid)}!`);
+            letBotAnswer();
             renderAuction();
           });
-        });
-
-        el.querySelector("#btn-ai-bid-round")?.addEventListener("click", () => {
-          roundCount += 1;
-          let anyBid = false;
-          for (const ai of gameState.players.filter((p) => p.isAI && p.id !== leaderId)) {
-            const bid = aiAuctionBid(gameState, ai, propertyId, currentBid);
-            if (bid) {
-              currentBid = bid;
-              leaderId = ai.id;
-              anyBid = true;
-              break;
-            }
-          }
-          if (!anyBid) showToast("All AI candidates pass at this price.");
-          else if (roundCount > 12) showToast("Auction heating up — close whenever ready!");
-          renderAuction();
         });
       },
     });
@@ -667,11 +738,22 @@ function openAuctionModal(propertyId, onDone) {
   renderAuction();
 }
 
+// A bot passed on this one. Humans who could bid get a say; otherwise it settles straight away.
+function auctionAfterBotPass(player, propertyId, onDone) {
+  if (getHumanBidders(propertyId).some((p) => p.cash >= getOpeningPrice(propertyId) + BID_STEP)) {
+    renderGame();
+    return openAuctionModal(propertyId, () => onDone(null), `${player.name} passed on this one.`);
+  }
+  const { price, leaderId } = finishBotBidding(gameState, propertyId, getOpeningPrice(propertyId), null);
+  onDone(settleAuction(propertyId, price, leaderId));
+}
+
 // ==================== HUMAN TURN ====================
 function onHumanRoll() {
-  if (!gameState || gameState.phase !== "rolling" || gameState.rolledThisTurn || uiState.moving) return;
+  if (!gameState || gameState.phase !== "rolling" || gameState.rolledThisTurn || uiState.moving || uiState.diceRolling) return;
   const player = getCurrentPlayer(gameState);
   if (player.isAI) return;
+  const game = gameState;
 
   const [d1, d2] = rollDice();
   const sum = d1 + d2;
@@ -683,6 +765,7 @@ function onHumanRoll() {
   renderGame();
 
   setTimeout(() => {
+    if (gameState !== game) return; // left for another game mid-roll
     uiState.diceRolling = false;
     if (player.inJail) {
       if (isDoubles) {
@@ -719,26 +802,28 @@ function onHumanRoll() {
       addLog(gameState, `🎲 ${player.name} rolls ${d1}+${d2}=${sum}.`);
     }
 
-    animateMovePlayer(player, sum, (vpEvent) => {
-      gameState.rolledThisTurn = !isDoubles || player.inJail;
-      const landing = resolveLanding(gameState, player);
+    withRoute(player, sum, () => {
+      animateMovePlayer(player, sum, (vpEvent) => {
+        gameState.rolledThisTurn = !isDoubles || player.inJail;
+        const landing = resolveLanding(gameState, player);
 
-      const afterLanding = () => {
-        persist();
-        if (gameState.phase === "ended") {
-          return openElectionNight();
-        }
-        if (vpEvent === "vp_unlocked" && !player.vpChosen && gameState.availableVPs.length > 0) {
-          openVPModal(player, () => {
-            persist();
+        const afterLanding = () => {
+          persist();
+          if (gameState.phase === "ended") {
+            return openElectionNight();
+          }
+          if (vpEvent === "vp_unlocked" && !player.vpChosen && gameState.availableVPs.length > 0) {
+            openVPModal(player, () => {
+              persist();
+              renderGame();
+            });
+          } else {
             renderGame();
-          });
-        } else {
-          renderGame();
-        }
-      };
+          }
+        };
 
-      presentLandingModal(player, landing, afterLanding);
+        presentLandingModal(player, landing, afterLanding);
+      });
     });
   }, gameState.options?.speed === "fast" ? 90 : 320);
 }
@@ -781,12 +866,12 @@ function presentLandingModal(player, landing, onDone) {
   if (landing.kind === "buy_property") {
     showModal({
       title: `Available Endorsement`,
-      body: renderDeedCard(gameState, landing.propertyId) + rivalWinWarning(player, landing.prop),
+      body: renderDeedCard(gameState, landing.propertyId) + approvalPriceNote(player, landing.prop) + rivalWinWarning(player, landing.prop),
       buttons: [
         {
-          label: `Buy for ${formatMoney(landing.prop.cost)}`,
+          label: `Buy for ${formatMoney(getPurchasePrice(gameState, player, landing.propertyId))}`,
           cls: "btn-emerald",
-          disabled: player.cash < landing.prop.cost,
+          disabled: player.cash < getPurchasePrice(gameState, player, landing.propertyId),
           onClick: () => {
             const res = buyProperty(gameState, player.id, landing.propertyId);
             toastRivalWin(res, landing.prop);
@@ -1046,6 +1131,13 @@ function toastRivalWin(res, prop) {
   showToast(`⭐ ${rival.name} takes ${STATES[prop.state].name} (+${STATES[prop.state].ev} EV)!`, true);
 }
 
+function approvalPriceNote(player, prop) {
+  const diff = getPurchasePrice(gameState, player, prop.id) - prop.cost;
+  if (!diff) return "";
+  const tier = getApprovalTier(player.approval).name;
+  return `<p style="text-align:center;font-size:13px;font-weight:700;color:var(${diff < 0 ? "--emerald" : "--crimson"})">📊 ${tier} approval: ${formatMoney(Math.abs(diff))} ${diff < 0 ? "off the list price" : "over the list price"}</p>`;
+}
+
 function rivalWinWarning(player, prop) {
   const control = previewStateControl(gameState, prop.id, player.id);
   if (!control || control === "mixed" || control === player.id) return "";
@@ -1120,9 +1212,9 @@ function runOneAIRoll(player) {
     addLog(gameState, `🎲 ${player.name} rolls ${d1}+${d2}=${sum}.`);
   }
 
-  const oldPos = player.position;
-  player.position = (oldPos + sum) % BOARD_SIZE;
-  const vpEvent = awardLapIfPassed(gameState, player, oldPos, player.position, false);
+  const fork = forkAhead(player, sum);
+  if (fork) chooseRoute(gameState, player, fork, aiChooseRoute(gameState, player, fork, sum));
+  const vpEvent = movePlayerBy(gameState, player, sum);
   if (vpEvent === "vp_unlocked" && !player.vpChosen) {
     const vpId = aiChooseVP(gameState);
     if (vpId) chooseVicePresident(gameState, player.id, vpId);
@@ -1134,9 +1226,11 @@ function runOneAIRoll(player) {
   if (landing.kind === "buy_property") {
     if (aiShouldBuyProperty(gameState, player, landing.propertyId)) {
       const res = buyProperty(gameState, player.id, landing.propertyId);
-      recap = `${player.name} bought ${landing.prop.shortName} (${formatMoney(landing.prop.cost)})`;
+      recap = `${player.name} bought ${landing.prop.shortName} (${formatMoney(getPurchasePrice(gameState, player, landing.propertyId))})`;
       toastRivalWin(res, landing.prop);
       if (res.gainedEV > 0) showToast(`⭐ ${player.name} captured ${STATES[landing.prop.state].name} (+${STATES[landing.prop.state].ev} EV)!`, true);
+    } else if (gameState.options?.auctions) {
+      return auctionAfterBotPass(player, landing.propertyId, (summary) => finishBotRoll(player, isDoubles, summary));
     }
   } else if (landing.kind === "pay_rent") {
     if (aiShouldUseProtestForRent(player, landing.rent)) {
@@ -1195,7 +1289,12 @@ function runOneAIRoll(player) {
     addLog(gameState, `⚡ ${player.name} draws Special Ability: ${card.name}.`, "special");
   }
 
-  showToast(recap, false);
+  finishBotRoll(player, isDoubles, recap);
+}
+
+// Everything a bot does once its landing is settled
+function finishBotRoll(player, isDoubles, recap) {
+  if (recap) showToast(recap, false);
 
   if (gameState.phase === "ended") {
     persist();
@@ -1205,41 +1304,98 @@ function runOneAIRoll(player) {
 
   aiDoPostMoveActions(gameState, player);
 
-  // Check if AI wants to propose a smart trade (bots settle between themselves)
-  const tradeOffer = aiFindProactiveTrade(gameState, player);
-  if (tradeOffer) {
-    const target = getPlayerById(gameState, tradeOffer.toId);
-    if (target?.isAI) {
-      if (aiResolveBotTrade(gameState, tradeOffer)) {
-        const prop = PROPERTY_MAP[tradeOffer.receiveProps[0]];
-        showToast(`🤝 ${player.name} buys ${prop.shortName} from ${target.name} for ${formatMoney(tradeOffer.cashDelta)}`);
-        if (gameState.phase === "ended") {
-          persist();
-          renderGame();
-          return openElectionNight();
-        }
-      }
-    } else if (target) {
-      gameState.aiTradeCooldown = 5;
+  // Trades and turn hand-off run after any contest result has been shown
+  const finishAIMove = () => {
+    if (gameState.phase === "ended") {
+      persist();
       renderGame();
-      return presentIncomingTradeModal(tradeOffer, () => {
-        if (isDoubles && !player.inJail) {
+      return openElectionNight();
+    }
+
+    // Check if AI wants to propose a smart trade (bots settle between themselves)
+    const tradeOffer = aiFindProactiveTrade(gameState, player);
+    if (tradeOffer) {
+      const target = getPlayerById(gameState, tradeOffer.toId);
+      if (target?.isAI) {
+        if (aiResolveBotTrade(gameState, tradeOffer)) {
+          const prop = PROPERTY_MAP[tradeOffer.receiveProps[0]];
+          showToast(`🤝 ${player.name} buys ${prop.shortName} from ${target.name} for ${formatMoney(tradeOffer.cashDelta)}`);
+          if (gameState.phase === "ended") {
+            persist();
+            renderGame();
+            return openElectionNight();
+          }
+        }
+      } else if (target) {
+        gameState.aiTradeCooldown = 5;
+        renderGame();
+        return presentIncomingTradeModal(tradeOffer, () => {
+          if (isDoubles && !player.inJail) {
+            persist();
+            renderGame();
+            return maybeRunAITurn();
+          }
+          finishTurn();
+        });
+      }
+    }
+
+    if (isDoubles && !player.inJail) {
+      persist();
+      renderGame();
+      return maybeRunAITurn();
+    }
+
+    finishTurn();
+  };
+
+  const contestId = aiChooseContest(gameState, player);
+  if (!contestId) return finishAIMove();
+  const result = contestProperty(gameState, player.id, contestId);
+  const defender = getPlayerById(gameState, result.defenderId);
+  if (!defender.isAI) {
+    renderGame();
+    return presentContestResult(result, finishAIMove);
+  }
+  const contested = PROPERTY_MAP[contestId].shortName;
+  showToast(result.won ? `⚔️ ${player.name} takes ${contested} from ${defender.name}!` : `⚔️ ${defender.name} holds ${contested} against ${player.name}`, result.won);
+  finishAIMove();
+}
+
+// ==================== CONTESTS ====================
+function openContestModal() {
+  const player = getCurrentPlayer(gameState);
+  showModal({
+    title: "⚔️ Contest an Endorsement",
+    body: renderContestBody(gameState, player),
+    wide: true,
+    buttons: [{ label: "Cancel", cls: "btn-ghost" }],
+    onMount: (el) => {
+      el.querySelectorAll("[data-contest]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const result = contestProperty(gameState, player.id, btn.dataset.contest);
+          if (!result.ok) return;
           persist();
           renderGame();
-          return maybeRunAITurn();
-        }
-        finishTurn();
+          presentContestResult(result, () => {
+            if (gameState.phase === "ended") openElectionNight();
+          });
+        });
       });
-    }
-  }
+    },
+  });
+}
 
-  if (isDoubles && !player.inJail) {
-    persist();
-    renderGame();
-    return maybeRunAITurn();
-  }
-
-  finishTurn();
+function presentContestResult(result, onDone) {
+  playDice();
+  if (result.won) playStateWin();
+  else playGavel();
+  showModal({
+    title: `⚔️ The Fight for ${PROPERTY_MAP[result.propertyId].name}`,
+    body: renderContestResult(gameState, result),
+    dismissible: false,
+    buttons: [{ label: "Continue", cls: "btn-primary", onClick: onDone }],
+  });
 }
 
 function presentIncomingTradeModal(offer, onDone) {
@@ -1467,7 +1623,7 @@ function openVPModal(player, onDone) {
     .join("");
   showModal({
     title: `🤝 ${player.name}: Pick Your Vice President!`,
-    body: `<p style="margin-top:0">You completed 3 laps around the country! Choose your running mate:</p><div class="vp-grid">${cards}</div>`,
+    body: `<p style="margin-top:0">You completed ${VP_UNLOCK_LAPS} laps around the country! Choose your running mate:</p><div class="vp-grid">${cards}</div>`,
     wide: true,
     dismissible: false,
     buttons: [],
@@ -1564,6 +1720,7 @@ function openVictoryModal() {
           <div class="stat-card"><strong>${wStats.statesCaptured || 0}</strong>States Captured</div>
           <div class="stat-card"><strong>${wStats.buildingsBuilt || 0}</strong>Centers/HQs Built</div>
           <div class="stat-card"><strong>${wStats.auctionsWon || 0}</strong>Auctions Won</div>
+          <div class="stat-card"><strong>${wStats.contestsWon || 0}</strong>Contests Won</div>
           <div class="stat-card"><strong>${wStats.tradesCompleted || 0}</strong>Trades Made</div>
           <div class="stat-card"><strong>${formatMoney(wStats.totalRentCollected || 0)}</strong>Fees Collected</div>
           <div class="stat-card"><strong>${wStats.octoberWins || 0}</strong>Oct. Gambits Won</div>
@@ -1596,15 +1753,28 @@ function openRulesModal() {
       <div style="font-size:13.5px;line-height:1.55">
         <p><strong>Goal:</strong> Be the first candidate to secure <strong>270 Electoral Votes</strong> (or <strong>150 EV</strong> in Blitz mode) across 50 states + D.C. (538 EV total). Even with $1 left, hitting the target wins immediately!</p>
         <p><strong>Election Day:</strong> If nobody hits the target, the polls close after the last round (60 in Standard, 45 in Blitz, or whatever you pick at setup). The candidate with the most Electoral Votes wins. Ties go to the higher Public Approval, then the most cash. Election Night then calls the states one by one.</p>
+        <p><strong>Home State:</strong> Each candidate draws a home state worth 7 to 12 Electoral Votes, each from a different region. You get it for free and start on its space. You also draw 3 starting offers and can buy any of them, from any region.</p>
+        <p><strong>First Lap:</strong> Until you get back around to your home state, you can only buy endorsements in your home region (Northeast, South, Midwest or West). That includes auctions. Endorsements you can't buy yet are faded on the board.</p>
+        <p><strong>Routes:</strong> The board forks twice each lap. At Jail, go through the <strong>Midwest</strong> (13 spaces) or the <strong>Sun Belt</strong> (17). At the FEC Audit, go through the <strong>Northeast</strong> (9) or the <strong>West</strong> (14). You pick after you roll, when your move passes the fork. If your home region is on one of the routes during your first lap, you have to take it.</p>
         <p><strong>States vs. Property Sets:</strong></p>
         <ul>
-          <li><strong>States (51)</strong> grant Electoral Votes once you own all endorsements in that state (78 properties total). Contested states show split-color shading on the U.S. map!</li>
+          <li><strong>States (51)</strong> grant Electoral Votes once you own all endorsements in that state (63 in total: three each in CA, TX, FL, NY, PA and IL, and one everywhere else). Contested states show split-color shading on the U.S. map!</li>
           <li><strong>Swing States:</strong> once every endorsement in a state is claimed, whoever holds the most wins its Electoral Votes. The governor breaks ties. Trades can flip a state at any time. (Can be turned off at setup.)</li>
           <li><strong>Property Sets (25)</strong> share a color band. Own the full set to build Campaign Centers (1–4) and a Campaign HQ while standing on that set <em>or</em> any corner square.</li>
         </ul>
-        <p><strong>Auctions &amp; Mortgages:</strong> Pass on an unowned property to send it to auction (when enabled). Raise emergency cash by mortgaging unbuilt endorsements (50% value; unmortgage for 55%) or selling buildings (50% value).</p>
-        <p><strong>Networking (FEC Quarter Income):</strong> Lv.0 = $100M, Lv.1 = $150M, Lv.2 = $200M, Lv.3 = $250M per lap. Upgrade after your 1st lap ($250M / $500M / $1B).</p>
-        <p><strong>Vice Presidents:</strong> Unlock after completing 3 full laps around the board.</p>
+        <p><strong>Auctions &amp; Mortgages:</strong> If anyone, bots included, passes on an open endorsement, it goes to auction (when enabled). Bots answer each bid, and if you stop bidding they settle it among themselves. Raise emergency cash by mortgaging unbuilt endorsements (50% value; unmortgage for 55%) or selling buildings (50% value).</p>
+        <p><strong>Networking (FEC Quarter Income):</strong> ${NETWORKING_INCOME.map((income, level) => `Lv.${level} = ${formatMoney(income)}`).join(", ")} per lap. Upgrade after your 1st lap ($250M / $500M / $1B).</p>
+        <p><strong>Contests:</strong> Once you finish your first lap, you can contest one rival endorsement per turn. It costs twice the list price plus 2 Public Approval, win or lose. Both sides roll two dice and the higher total takes it (ties go to the defender). The defender adds +1 per Campaign Center, +5 for an HQ and +1 for a Military Base. If you win, its buildings are torn down and the loser gains 1 Approval. A contested endorsement is then safe for 3 rounds.</p>
+        <p><strong>Public Approval:</strong> Your standing changes what you pay for open endorsements and adds to your contest rolls:</p>
+        <ul>
+          <li><strong>Beloved</strong> (15 or more): 20% off, +2 to rolls</li>
+          <li><strong>Popular</strong> (8 to 14): 10% off, +1 to rolls</li>
+          <li><strong>Steady</strong> (-7 to 7): list price, no change</li>
+          <li><strong>Unpopular</strong> (-8 to -14): 10% more, -1 to rolls</li>
+          <li><strong>Toxic</strong> (-15 or less): 20% more, -2 to rolls</li>
+        </ul>
+        <p>Auction bids and trades aren't affected. Approval also sways Leaks, October Surprises, the FEC Audit and Election Day ties.</p>
+        <p><strong>Vice Presidents:</strong> Unlock after completing ${VP_UNLOCK_LAPS} full laps around the board.</p>
         <p><strong>Trading:</strong> Start with 3 Trade Permits. Max 5 properties changing hands, max $1B cash, 1 trade per turn. Both players spend 1 permit. AI candidates also trade with each other.</p>
       </div>
     `,
