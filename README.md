@@ -10,11 +10,13 @@ Secure **270 Electoral Votes** out of 538 across all 50 U.S. states and Washingt
 If nobody gets there, **Election Day** ends the race after a set number of rounds (60 in Standard, 45 in Blitz, adjustable at setup) and the most Electoral Votes wins.
 
 ## Features
-- **Forked 80-tile board** (pick Midwest or Sun Belt, then Northeast or West, for a 49 to 58 space lap) with **63 endorsements** (governorships & mayoralties) across **25 color-coded Property Sets**
+- **Forked, road-trip-style 80-tile board** with a landmark for every stop (pick Midwest or Sun Belt, then Northeast or West, for a 49 to 58 space lap) with **63 endorsements** (governorships & mayoralties) across **25 color-coded Property Sets**
 - **Interactive U.S. Electoral College Map** inside the board center — updates live as states are captured
 - **Election Night finale**: states are called one by one, down to a "too close to call" decider
 - **Home states**: draw a free home state, start there, and buy only in your home region on the first lap
 - **Auctions** whenever anyone, bots included, passes on an open endorsement
+- **Debates** every 10 rounds: secret cash bids, with approval on the line
+- **Region bonus**: lead a region on Electoral Votes for extra lap income
 - **Contests**: spend cash and approval on a dice-off to take a rival's endorsement
 - **Swing states**: once every endorsement in a state is claimed, whoever holds the most wins it, with the governor breaking ties
 - **8 Career Paths**: Senator, House Representative, Tech Mogul, Public Organizer, Populist, Military Leader, Governor, and Civil Rights Leader

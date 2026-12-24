@@ -2,6 +2,7 @@
 
 import { BOARD_TILES, CORNER_INDICES, FORKS } from "../data/board.js";
 import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS, getSetProperties, getStateProperties } from "../data/properties.js";
+import { getLandmark } from "../data/landmarks.js";
 import { REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
 import { CAREERS, NETWORKING_UPGRADE_COST, VICE_PRESIDENTS } from "../data/careers.js";
@@ -13,7 +14,10 @@ import {
   getBuildCost,
   getCurrentPlayer,
   getMortgageValue,
+  REGION_BONUS,
+  getLapIncome,
   getNetworkingIncome,
+  getRegionStandings,
   getPlayerById,
   getPlayerProperties,
   getPropertyRent,
@@ -26,6 +30,13 @@ import {
 } from "../engine/state.js";
 import { canBuildOnProperty } from "../engine/rules.js";
 import { landingOnRoute } from "../engine/routes.js";
+import {
+  DEBATE_LAST_APPROVAL,
+  DEBATE_STEP,
+  DEBATE_WIN_APPROVAL,
+  getMaxDebateBid,
+  roundsToDebate,
+} from "../engine/debate.js";
 import {
   CONTEST_APPROVAL_COST,
   canContest,
@@ -44,8 +55,8 @@ function renderBoardTiles(tiles) {
   const { fec, jail, donor, audit } = CORNER_INDICES;
   const [heartland, coastal] = FORKS;
   const lane = (route, slot, arrow) => `
-    <div class="board-strip lane ${slot}">
-      <div class="lane-name">${route.name} ${arrow}</div>
+    <div class="board-strip lane ${slot} region-${route.region}">
+      <div class="lane-name"><span>${arrow}</span> ${route.name}</div>
       ${tiles.slice(route.start, route.start + route.length).join("")}
     </div>`;
   const [midwest, sunbelt] = heartland.routes;
@@ -62,6 +73,97 @@ function renderBoardTiles(tiles) {
     ${lane(northeast, "right-inner", "↓")}
     ${lane(west, "right-outer", "↓")}
   `;
+}
+
+const CORNER_ART = {
+  fec: ["💰", "Payday", () => "FEC Quarter"],
+  jail: ["🚔", "Jail", () => "Then pick a route"],
+  donor: ["🎉", "Donor Ball", (state) => `Win ${formatMoney(state.donorBallPot)}`],
+  audit: ["🔎", "FEC Audit", () => "Then pick a route"],
+};
+
+function renderCorner(state, corner) {
+  const [icon, name, note] = CORNER_ART[corner];
+  return `<div class="corner-icon">${icon}</div><div><div class="corner-name">${name}</div><div class="corner-note">${note(state)}</div></div>`;
+}
+
+// Who leads each region, and what leading is worth
+function renderRegionBar(state) {
+  const bonus = state.options.regionBonus;
+  const cards = getRegionStandings(state)
+    .map((r) => {
+      const leader = r.leaderId ? getPlayerById(state, r.leaderId) : null;
+      const shares = state.players
+        .map((p) => `<span style="width:${((r.totals[p.id] / r.totalEV) * 100).toFixed(1)}%;background:${p.color}"></span>`)
+        .join("");
+      return `
+        <button class="region-card region-${r.id}" data-region="${r.id}">
+          <span class="region-name">${r.name}</span>
+          <span class="region-shares">${shares}</span>
+          <span class="region-leader">${leader ? `<b style="color:${leader.color}">${leader.careerIcon} ${escapeHtml(leader.name)}</b>${bonus ? ` +${formatMoney(REGION_BONUS)}` : ""}` : "No leader"}</span>
+        </button>`;
+    })
+    .join("");
+  return `<div class="region-bar">${cards}</div>`;
+}
+
+export function renderRegionBody(state, regionId) {
+  const region = getRegionStandings(state).find((r) => r.id === regionId);
+  const rows = [...state.players]
+    .sort((a, b) => region.totals[b.id] - region.totals[a.id])
+    .map((p) => `<div class="region-row"><b style="color:${p.color}">${p.careerIcon} ${escapeHtml(p.name)}</b><span>${region.totals[p.id]} EV</span></div>`)
+    .join("");
+  const states = REGIONS[regionId].states
+    .map((code) => {
+      const control = getStateControl(state, code);
+      const owner = control && control !== "mixed" ? getPlayerById(state, control) : null;
+      return `<span class="region-state" ${owner ? `style="background:${owner.color};color:#fff"` : ""}>${code} ${STATES[code].ev}</span>`;
+    })
+    .join("");
+  const rule = state.options.regionBonus
+    ? `<p style="font-size:13.5px">Whoever holds the most Electoral Votes here collects an extra <strong>${formatMoney(REGION_BONUS)}</strong> each time they pass FEC Quarter. A tie pays nobody.</p>`
+    : "";
+  return `<div>${rows}</div>${rule}<div class="region-states">${states}</div>`;
+}
+
+export function renderDebateBidBody(state, player) {
+  const max = getMaxDebateBid(player);
+  const rivals = state.players
+    .filter((p) => p.id !== player.id)
+    .map((p) => `<div class="region-row"><b style="color:${p.color}">${p.careerIcon} ${escapeHtml(p.name)}</b><span>${formatMoney(p.cash)} cash, ${p.approval >= 0 ? "+" : ""}${p.approval} approval</span></div>`)
+    .join("");
+  return `
+    <p class="debate-topic">Tonight's topic: <strong>${state.pendingDebate.topic}</strong></p>
+    <p style="font-size:14px">Bid cash on debate prep in secret. The top bid wins <strong>+${DEBATE_WIN_APPROVAL} Approval</strong>, and last place loses ${-DEBATE_LAST_APPROVAL}. Everyone's bid is spent, win or lose, and goes to the Donor Ball.</p>
+    ${rivals}
+    <div class="debate-bid">
+      <label for="debate-bid">Your bid</label>
+      <output id="debate-bid-amount" for="debate-bid">${formatMoney(0)}</output>
+      <input type="range" id="debate-bid" min="0" max="${max}" step="${DEBATE_STEP}" value="0" ${max ? "" : "disabled"} />
+      <div class="debate-range"><span>${formatMoney(0)}</span><span>${formatMoney(max)} max</span></div>
+      <div style="font-size:12.5px">You have ${formatMoney(player.cash)} and ${player.approval >= 0 ? "+" : ""}${player.approval} approval (${getApprovalTier(player.approval).name}).</div>
+    </div>`;
+}
+
+// Podiums rise one at a time, lowest bid first, so the winner lands last
+export function renderDebateResult(state, result) {
+  const top = Math.max(1, ...result.entries.map((e) => e.bid));
+  const podiums = result.entries
+    .map((entry, rank) => {
+      const p = getPlayerById(state, entry.playerId);
+      const change = entry.approvalChange;
+      const delay = (result.entries.length - 1 - rank) * 0.7;
+      return `
+        <div class="podium ${entry.playerId === result.winnerId ? "winner" : ""}" style="--p-color:${p.color};--delay:${delay}s;--height:${40 + Math.round((entry.bid / top) * 90)}px">
+          <div class="podium-who">${p.careerIcon}<br><b>${escapeHtml(p.name)}</b></div>
+          <div class="podium-block"><strong>${formatMoney(entry.bid)}</strong></div>
+          <div class="podium-change">${change ? `${change > 0 ? "+" : ""}${change} Approval` : "No change"}</div>
+        </div>`;
+    })
+    .join("");
+  const winner = result.winnerId ? getPlayerById(state, result.winnerId) : null;
+  const line = winner ? `<b style="color:${winner.color}">${escapeHtml(winner.name)}</b> wins the night.` : "Nobody spent a dime on prep, so nobody won.";
+  return `<p class="debate-topic">${result.topic}</p><div class="podiums">${podiums}</div><p class="debate-line" style="--delay:${result.entries.length * 0.7}s">${line}</p>`;
 }
 
 function describeLanding(state, player, index) {
@@ -209,6 +311,20 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
             </select>
           </div>
           <div class="opt-group">
+            <label for="opt-debates">Debates</label>
+            <select id="opt-debates">
+              <option value="on" ${setupOptions.debates ? "selected" : ""}>On (every 10 rounds)</option>
+              <option value="off" ${!setupOptions.debates ? "selected" : ""}>Off</option>
+            </select>
+          </div>
+          <div class="opt-group">
+            <label for="opt-regions">Region Bonus</label>
+            <select id="opt-regions">
+              <option value="on" ${setupOptions.regionBonus ? "selected" : ""}>On (+${formatMoney(REGION_BONUS)} a lap)</option>
+              <option value="off" ${!setupOptions.regionBonus ? "selected" : ""}>Off</option>
+            </select>
+          </div>
+          <div class="opt-group">
             <label for="opt-ai-diff">AI Difficulty</label>
             <select id="opt-ai-diff">
               <option value="casual" ${setupOptions.aiDifficulty === "casual" ? "selected" : ""}>Casual</option>
@@ -248,7 +364,8 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
 
 export function renderGameShell(state, uiState = {}) {
   const current = getCurrentPlayer(state);
-  const netIncome = getNetworkingIncome(current);
+  const lapIncome = getLapIncome(state, current);
+  const debateIn = roundsToDebate(state);
   const sidebarTab = uiState.sidebarTab || "wire";
   const diceRolling = Boolean(uiState.diceRolling);
   const hoppingPlayerId = uiState.hoppingPlayerId || null;
@@ -269,43 +386,49 @@ export function renderGameShell(state, uiState = {}) {
 
     let extraClass = tile.type;
     let inner = "";
+    let style = "";
 
     if (tile.type === "corner") {
       extraClass += ` ${tile.corner}`;
-      inner = `<div class="tile-label">${tile.label}</div>`;
+      inner = renderCorner(state, tile.corner);
     } else if (tile.type === "property") {
       const prop = PROPERTY_MAP[tile.propertyId];
       const set = PROPERTY_SETS[prop.setId];
       const slot = state.ownership[tile.propertyId];
       const owner = slot.ownerId ? getPlayerById(state, slot.ownerId) : null;
+      if (owner) {
+        extraClass += " owned";
+        style = ` style="--owner:${owner.color};--owner-light:${owner.colorLight}"`;
+      }
       if (slot.mortgaged) extraClass += " mortgaged";
       if (!owner && lapViewer && !isOpenTo(state, lapViewer, prop.id)) extraClass += " locked";
       const homeOf = state.players.find((p) => p.homeState === prop.state);
       const pips = slot.hasHQ ? "★" : slot.centers > 0 ? "▪".repeat(slot.centers) : "";
       inner = `
         <div class="tile-bar" style="background:${set.color}"></div>
-        <div class="tile-label">${prop.shortName}</div>
+        <div class="tile-icon">${getLandmark(prop)}</div>
+        <div class="tile-label">${STATES[prop.state].propsRequired === 1 ? prop.state : prop.shortName}</div>
+        <div class="tile-ev">${STATES[prop.state].ev}<small> EV</small></div>
         ${slot.militaryBase ? `<div class="tile-base" title="Military Base (+10% rent)">🎖</div>` : ""}
         ${pips ? `<div class="tile-pips" style="color:${owner ? owner.color : "#111"}" title="${slot.hasHQ ? "Campaign HQ" : `${slot.centers} Center(s)`}">${pips}</div>` : ""}
         ${homeOf ? `<div class="tile-home" title="Home state of ${escapeHtml(homeOf.name)}">🏠</div>` : ""}
-        ${owner ? `<div class="tile-owner-dot" style="background:${owner.color}" title="Owned by ${escapeHtml(owner.name)}"></div>` : ""}
       `;
     } else {
-      const icon = tile.type === "leak" ? "📰" : tile.type === "october" ? "🎃" : "⚡";
-      inner = `<div class="tile-label">${icon}<br>${tile.label}</div>`;
+      const [icon, label] = { leak: ["📰", "Leak"], october: ["🎃", "October"], special: ["⚡", "Special"] }[tile.type];
+      inner = `<div class="tile-icon">${icon}</div><div class="tile-label">${label}</div>`;
     }
 
     const tokenHTML = tokens.length
       ? `<div class="tile-tokens">${tokens
           .map(
             (t) =>
-              `<span class="token ${hoppingPlayerId === t.id ? "hopping" : ""}" style="background:${t.color}" title="${escapeHtml(t.name)}">${t.index + 1}</span>`
+              `<span class="token ${hoppingPlayerId === t.id ? "hopping" : ""}" style="background:${t.color}" title="${escapeHtml(t.name)}">${t.careerIcon}</span>`
           )
           .join("")}</div>`
       : "";
 
     return `
-      <div class="tile ${extraClass} ${isActivePos ? "active-pos" : ""}" data-tile-index="${idx}" title="${escapeHtml(tile.fullName)}">
+      <div class="tile ${extraClass} ${isActivePos ? "active-pos" : ""}"${style} data-tile-index="${idx}" title="${escapeHtml(tile.fullName)}">
         ${inner}
         ${tokenHTML}
       </div>
@@ -398,7 +521,7 @@ export function renderGameShell(state, uiState = {}) {
   return `
     <header class="topbar">
       <div class="brand">
-        <span style="font-size:24px">🇺🇸</span>
+        <span style="font-size:24px">🗳️</span>
         <div>
           <div class="brand-title">Campaign: The Game</div>
           <div class="brand-sub">The Race to ${state.targetEV} EV • ${state.options.mode === "blitz" ? "Blitz" : "Standard"}</div>
@@ -407,6 +530,7 @@ export function renderGameShell(state, uiState = {}) {
       <div class="topbar-stats">
         <span class="stat-chip">Round ${state.round}${state.options.electionRound ? ` of ${state.options.electionRound}` : ""}</span>
         ${state.phase !== "ended" && getRoundsLeft(state) <= 10 ? `<span class="stat-chip election">🗳️ ${getRoundsLeft(state) === 1 ? "Final round!" : `Election Day: ${getRoundsLeft(state)} rounds left`}</span>` : ""}
+        ${debateIn !== null && state.phase !== "ended" ? `<span class="stat-chip">🎤 Debate in ${debateIn} round${debateIn === 1 ? "" : "s"}</span>` : ""}
         <span class="stat-chip">Target: ${state.targetEV} EV</span>
         <span class="stat-chip pot">🎉 Donor Ball: ${formatMoney(state.donorBallPot)}</span>
       </div>
@@ -424,8 +548,8 @@ export function renderGameShell(state, uiState = {}) {
           <section class="board-center">
             <div class="center-header">
               <div>
-                <h2 class="center-title">Electoral College Map</h2>
-                <div class="center-sub">Hover any tile or state for live details • Click to inspect</div>
+                <h2 class="center-title">Campaign Trail</h2>
+                <div class="center-sub">Tap any stop, state or region to look closer</div>
               </div>
               <div style="font-size:12px;font-weight:700;color:var(--navy)">
                 Turn: ${current.careerIcon} ${escapeHtml(current.name)}
@@ -437,12 +561,14 @@ export function renderGameShell(state, uiState = {}) {
               <div class="hover-lens" id="hover-lens"></div>
             </div>
 
+            ${renderRegionBar(state)}
+
             <div class="turn-banner" style="border-left-color:${current.color}">
               <div class="turn-who">
                 <span class="turn-dot" style="background:${current.color}"></span>
                 <div>
                   <div style="font-weight:800;font-size:13.5px">${escapeHtml(current.name)} <span style="font-weight:600;color:var(--muted)">• ${current.careerName}</span></div>
-                  <div style="font-size:11.5px;color:var(--muted)">Tile: <strong>${escapeHtml(BOARD_TILES[current.position].fullName)}</strong> • Lap income ${formatMoney(netIncome)}</div>
+                  <div style="font-size:11.5px;color:var(--muted)">Tile: <strong>${escapeHtml(BOARD_TILES[current.position].fullName)}</strong> • Lap income ${formatMoney(lapIncome)}</div>
                 </div>
               </div>
 

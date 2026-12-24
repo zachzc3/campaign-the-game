@@ -24,6 +24,8 @@ export const DEFAULT_OPTIONS = {
   electionRound: 60,      // Election Day: most EV wins after this round (0 = no limit)
   homeStart: true,        // draw a free home state, start there, buy only in its region on lap one
   contests: true,         // spend cash + approval on a dice-off for a rival endorsement
+  debates: true,          // every 10 rounds, bid cash in secret for approval
+  regionBonus: true,      // lead a region on Electoral Votes for extra lap income
   approvalPrices: true,   // approval changes what endorsements cost
   swingStates: true,      // split states go to whoever holds the most endorsements
   aiDifficulty: "competitive", // "casual" | "competitive" | "cutthroat"
@@ -176,6 +178,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
       special: shuffle((specialPool.length ? specialPool : SPECIAL_ABILITY_CARDS).map((c) => c.id)),
     },
     pregameQueue: [],
+    pendingDebate: null, // { number, topic } while a debate is waiting to be held
     logs: [],
     turnCount: 0,
     targetEV: options.targetEV,
@@ -467,6 +470,31 @@ export function isMilitaryBeneficiary(player) {
 }
 
 // ==================== PERSISTENCE (localStorage) ====================
+export const REGION_BONUS = 40; // $M per lap for each region led
+
+// Electoral Votes each candidate holds in each region. A tie for first means nobody leads.
+export function getRegionStandings(state) {
+  return Object.entries(REGIONS).map(([id, region]) => {
+    const totals = Object.fromEntries(state.players.map((p) => [p.id, 0]));
+    for (const code of region.states) {
+      const control = getStateControl(state, code);
+      if (control in totals) totals[control] += STATES[code].ev;
+    }
+    const [first, second] = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+    const leaderId = first[1] > 0 && first[1] > (second?.[1] ?? 0) ? first[0] : null;
+    return { id, name: region.name, totals, leaderId, totalEV: region.states.reduce((sum, code) => sum + STATES[code].ev, 0) };
+  });
+}
+
+export function getRegionIncome(state, playerId) {
+  if (!state.options?.regionBonus) return 0;
+  return getRegionStandings(state).filter((r) => r.leaderId === playerId).length * REGION_BONUS;
+}
+
+export function getLapIncome(state, player) {
+  return getNetworkingIncome(player) + getRegionIncome(state, player.id);
+}
+
 export function saveGameState(state) {
   try {
     if (!state || typeof localStorage === "undefined") return false;

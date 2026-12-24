@@ -2,8 +2,9 @@
 
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
 import { NETWORKING_UPGRADE_COST } from "../data/careers.js";
-import { calculatePlayerEV, getCurrentPlayer, getPlayerById, getPlayerProperties, getPropertyRent, getPurchasePrice, getRoundsLeft, getStateControl, isOpenTo, ownsFullSet, previewStateControl } from "./state.js";
+import { REGION_BONUS, calculatePlayerEV, getCurrentPlayer, getPlayerById, getPlayerProperties, getPropertyRent, getPurchasePrice, getRegionStandings, getRoundsLeft, getStateControl, isOpenTo, ownsFullSet, previewStateControl } from "./state.js";
 import { BOARD_TILES } from "../data/board.js";
+import { REGION_OF } from "../data/regions.js";
 import { STATES } from "../data/states.js";
 import { getRouteOptions, landingOnRoute } from "./routes.js";
 import { canContest, getContestBlock, getContestCost, getContestOdds, getContestTargets, previewContest } from "./contest.js";
@@ -136,6 +137,16 @@ export function aiDoPostMoveActions(state, player) {
   }
 }
 
+// Would endorsing here win its state and put this player ahead in the region?
+function leadsRegionWith(state, player, propertyId) {
+  if (!state.options?.regionBonus || previewStateControl(state, propertyId, player.id) !== player.id) return false;
+  const code = PROPERTY_MAP[propertyId].state;
+  const region = getRegionStandings(state).find((r) => r.id === REGION_OF[code]);
+  if (region.leaderId === player.id) return false;
+  const mine = region.totals[player.id] + STATES[code].ev;
+  return Object.entries(region.totals).every(([id, ev]) => id === player.id || ev < mine);
+}
+
 // Rough value in $M of stopping on a space: open endorsements are good, rival turf is bad
 function spaceValue(state, player, index) {
   const tile = BOARD_TILES[index];
@@ -145,7 +156,7 @@ function spaceValue(state, player, index) {
   if (slot.ownerId) return -getPropertyRent(state, tile.propertyId);
   if (!isOpenTo(state, player, tile.propertyId) || player.cash < getPurchasePrice(state, player, tile.propertyId)) return 0;
   const { ev, propsRequired } = STATES[PROPERTY_MAP[tile.propertyId].state];
-  return (ev / propsRequired) * 12;
+  return (ev / propsRequired) * 12 + (leadsRegionWith(state, player, tile.propertyId) ? REGION_BONUS : 0);
 }
 
 // Pick a route by where this roll lands, what lies ahead, and how long it takes

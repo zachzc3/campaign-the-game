@@ -2,11 +2,13 @@
 
 import { BOARD_TILES } from "./data/board.js";
 import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS } from "./data/properties.js";
+import { REGIONS, REGION_OF } from "./data/regions.js";
 import { STATES } from "./data/states.js";
 import { VICE_PRESIDENTS, NETWORKING_INCOME, VP_UNLOCK_LAPS } from "./data/careers.js";
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS } from "./data/cards.js";
 import {
   DEFAULT_OPTIONS,
+  REGION_BONUS,
   addLog,
   clearSavedGame,
   createGameState,
@@ -51,6 +53,7 @@ import {
 } from "./engine/rules.js";
 import { BID_STEP, finishBotBidding, getOpeningPrice, raiseByBot } from "./engine/auction.js";
 import { contestProperty } from "./engine/contest.js";
+import { aiDebateBid, holdDebate } from "./engine/debate.js";
 import { forkAhead, getRouteOptions } from "./engine/routes.js";
 import {
   aiChooseContest,
@@ -73,10 +76,13 @@ import {
   renderBuildModalBody,
   renderContestBody,
   renderContestResult,
+  renderDebateBidBody,
+  renderDebateResult,
   renderDeedCard,
   renderGameShell,
   renderHomeBody,
   renderMyPropertiesBody,
+  renderRegionBody,
   renderRouteBody,
   renderSetupScreen,
   renderStateInspector,
@@ -139,7 +145,7 @@ function renderSetup() {
       gameState = saved;
       renderGame();
       showToast("Campaign resumed!");
-      maybeRunAITurn();
+      startNextTurn();
     }
   });
   document.getElementById("btn-clear-save")?.addEventListener("click", () => {
@@ -200,6 +206,12 @@ function renderSetup() {
   });
   document.getElementById("opt-contests")?.addEventListener("change", (e) => {
     setupOptions.contests = e.target.value === "on";
+  });
+  document.getElementById("opt-debates")?.addEventListener("change", (e) => {
+    setupOptions.debates = e.target.value === "on";
+  });
+  document.getElementById("opt-regions")?.addEventListener("change", (e) => {
+    setupOptions.regionBonus = e.target.value === "on";
   });
   document.getElementById("opt-swing")?.addEventListener("change", (e) => {
     setupOptions.swingStates = e.target.value === "on";
@@ -299,6 +311,9 @@ function renderGame() {
   document.getElementById("btn-show-victory")?.addEventListener("click", openVictoryModal);
   document.getElementById("btn-replay-night")?.addEventListener("click", openElectionNight);
 
+  popClaimedTiles();
+  followPlayer();
+
   const lens = document.getElementById("hover-lens");
   const showLens = (html) => {
     if (!lens) return;
@@ -348,6 +363,24 @@ function renderGame() {
     });
   });
 
+  // Region cards light up their states on the map
+  const map = appEl.querySelector(".us-map-svg");
+  appEl.querySelectorAll("[data-region]").forEach((el) => {
+    const regionId = el.dataset.region;
+    el.addEventListener("mouseenter", () => {
+      map.classList.add("focus-region");
+      map.querySelectorAll(".us-state-path").forEach((path) => path.classList.toggle("in-region", REGION_OF[path.dataset.state] === regionId));
+    });
+    el.addEventListener("mouseleave", () => map.classList.remove("focus-region"));
+    el.addEventListener("click", () => {
+      showModal({
+        title: `The ${REGIONS[regionId].name}`,
+        body: renderRegionBody(gameState, regionId),
+        buttons: [{ label: "Close", cls: "btn-navy" }],
+      });
+    });
+  });
+
   // US Map state hover & click
   appEl.querySelectorAll("[data-state]").forEach((el) => {
     el.addEventListener("mouseenter", () => {
@@ -372,6 +405,38 @@ function renderGame() {
       });
     });
   });
+}
+
+// Pop a tile when it changes hands. The board redraws often, so pick the animation up where it left off.
+const POP_MS = 700;
+let popGame = null;
+let popOwners = {};
+let popTimes = {};
+function popClaimedTiles() {
+  const fresh = popGame !== gameState;
+  popGame = gameState;
+  if (fresh) popTimes = {};
+  const now = performance.now();
+  BOARD_TILES.forEach((tile, index) => {
+    if (tile.type !== "property") return;
+    const { ownerId } = gameState.ownership[tile.propertyId];
+    if (!fresh && ownerId && popOwners[index] !== ownerId) popTimes[index] = now;
+    popOwners[index] = ownerId;
+    const elapsed = now - popTimes[index];
+    if (!(elapsed < POP_MS)) return;
+    const el = appEl.querySelector(`[data-tile-index="${index}"]`);
+    el.classList.add("just-claimed");
+    el.style.animationDelay = `-${Math.round(elapsed)}ms`;
+  });
+}
+
+// On small screens the board scrolls sideways, so keep the current candidate in view
+function followPlayer() {
+  const wrap = appEl.querySelector(".board-wrap");
+  const tile = appEl.querySelector(".tile.active-pos");
+  if (!tile || wrap.scrollWidth <= wrap.clientWidth) return;
+  const offset = tile.getBoundingClientRect().left - wrap.getBoundingClientRect().left + wrap.scrollLeft;
+  wrap.scrollLeft = offset - (wrap.clientWidth - tile.offsetWidth) / 2;
 }
 
 function getTileHelp(tile) {
@@ -1121,7 +1186,70 @@ function finishTurn() {
   if (gameState.phase === "ended") {
     return openElectionNight();
   }
-  maybeRunAITurn();
+  startNextTurn();
+}
+
+// A debate, when one is due, comes before the round's first turn
+function startNextTurn() {
+  if (!gameState.pendingDebate) return maybeRunAITurn();
+  openDebate(() => {
+    persist();
+    renderGame();
+    maybeRunAITurn();
+  });
+}
+
+function openDebate(onDone) {
+  const bids = {};
+  gameState.players.filter((p) => p.isAI).forEach((p) => { bids[p.id] = aiDebateBid(gameState, p); });
+  const humans = gameState.players.filter((p) => !p.isAI);
+
+  const reveal = () => {
+    const result = holdDebate(gameState, bids);
+    persist();
+    renderGame();
+    if (!humans.length) {
+      const winner = result.winnerId ? getPlayerById(gameState, result.winnerId).name : "Nobody";
+      showToast(`🎤 ${winner} wins the debate`);
+      return onDone();
+    }
+    playGavel();
+    showModal({
+      title: `🎤 Debate ${result.number}: The Reveal`,
+      body: renderDebateResult(gameState, result),
+      dismissible: false,
+      buttons: [{ label: "Continue", cls: "btn-primary", onClick: onDone }],
+    });
+  };
+
+  const askBid = (index) => {
+    const player = humans[index];
+    if (!player) return reveal();
+    const ask = () => {
+      let bid = 0;
+      showModal({
+        title: `🎤 Debate ${gameState.pendingDebate.number}: ${escapeHtml(player.name)}`,
+        body: renderDebateBidBody(gameState, player),
+        dismissible: false,
+        buttons: [{ label: "Lock In Bid", cls: "btn-primary", onClick: () => { bids[player.id] = bid; askBid(index + 1); } }],
+        onMount: (el) => {
+          el.querySelector("#debate-bid").addEventListener("input", (e) => {
+            bid = Number(e.target.value);
+            el.querySelector("#debate-bid-amount").textContent = formatMoney(bid);
+          });
+        },
+      });
+    };
+    if (humans.length === 1) return ask();
+    // Bids are secret, so hand the device over first
+    showModal({
+      title: "🎤 Debate Night",
+      body: `<p style="font-size:15px;text-align:center">Pass the device to <strong>${escapeHtml(player.name)}</strong>. No peeking!</p>`,
+      dismissible: false,
+      buttons: [{ label: `I'm ${escapeHtml(player.name)}`, cls: "btn-navy", onClick: ask }],
+    });
+  };
+  askBid(0);
 }
 
 // Claiming a state's last endorsement can swing it to a rival, so say so
@@ -1764,6 +1892,8 @@ function openRulesModal() {
         </ul>
         <p><strong>Auctions &amp; Mortgages:</strong> If anyone, bots included, passes on an open endorsement, it goes to auction (when enabled). Bots answer each bid, and if you stop bidding they settle it among themselves. Raise emergency cash by mortgaging unbuilt endorsements (50% value; unmortgage for 55%) or selling buildings (50% value).</p>
         <p><strong>Networking (FEC Quarter Income):</strong> ${NETWORKING_INCOME.map((income, level) => `Lv.${level} = ${formatMoney(income)}`).join(", ")} per lap. Upgrade after your 1st lap ($250M / $500M / $1B).</p>
+        <p><strong>Region Bonus:</strong> Whoever holds the most Electoral Votes in a region (Northeast, South, Midwest or West) collects an extra ${formatMoney(REGION_BONUS)} each time they pass FEC Quarter. A tie pays nobody. The cards under the map show who leads.</p>
+        <p><strong>Debates:</strong> Every 10 rounds, everyone secretly bids up to $300M on debate prep. The highest bid gains 5 Approval and the lowest loses 2 (unless it's a tie for last). Every bid is spent and goes to the Donor Ball. If the top bids tie, the candidate with fewer Electoral Votes wins. There's no debate in the final round.</p>
         <p><strong>Contests:</strong> Once you finish your first lap, you can contest one rival endorsement per turn. It costs twice the list price plus 2 Public Approval, win or lose. Both sides roll two dice and the higher total takes it (ties go to the defender). The defender adds +1 per Campaign Center, +5 for an HQ and +1 for a Military Base. If you win, its buildings are torn down and the loser gains 1 Approval. A contested endorsement is then safe for 3 rounds.</p>
         <p><strong>Public Approval:</strong> Your standing changes what you pay for open endorsements and adds to your contest rolls:</p>
         <ul>

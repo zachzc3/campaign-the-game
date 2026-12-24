@@ -5,6 +5,7 @@ import { PROPERTY_MAP, getSetProperties } from "../data/properties.js";
 import { REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
 import { NETWORKING_UPGRADE_COST, VICE_PRESIDENTS, VP_UNLOCK_LAPS } from "../data/careers.js";
+import { isDebateRound, scheduleDebate } from "./debate.js";
 import { nextTile, passesHome } from "./routes.js";
 import {
   addLog,
@@ -17,6 +18,7 @@ import {
   getCurrentPlayer,
   getMortgageValue,
   getNetworkingIncome,
+  getRegionIncome,
   getPlayerById,
   getPropertyRent,
   getPurchasePrice,
@@ -63,11 +65,12 @@ function finishFirstLap(state, player) {
 
 function awardLap(state, player) {
   player.laps += 1;
-  const income = getNetworkingIncome(player);
+  const regionIncome = getRegionIncome(state, player.id);
+  const income = getNetworkingIncome(player) + regionIncome;
   player.cash += income;
   addLog(
     state,
-    `💵 ${player.name} completes FEC Quarter #${player.laps} and collects ${formatMoney(income)} (Networking Lv.${player.networking}).`,
+    `💵 ${player.name} completes FEC Quarter #${player.laps} and collects ${formatMoney(income)} (Networking Lv.${player.networking}${regionIncome ? `, ${formatMoney(regionIncome)} from regions` : ""}).`,
     "money"
   );
   if (player.laps >= VP_UNLOCK_LAPS && !player.vpChosen && !player.vpPromptShown && state.availableVPs.length > 0) {
@@ -614,6 +617,7 @@ export function advanceTurn(state) {
     }
     state.round += 1;
     recordEvSnapshot(state);
+    if (isDebateRound(state)) scheduleDebate(state);
     const left = getRoundsLeft(state);
     if (left === 10 || left === 5) addLog(state, `🗳️ Election Day is near: ${left} rounds left!`, "state_win");
     if (left === 1) addLog(state, "🗳️ FINAL ROUND! The polls close when it ends.", "state_win");
