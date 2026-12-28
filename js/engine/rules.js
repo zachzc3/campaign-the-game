@@ -5,9 +5,12 @@ import { PROPERTY_MAP, getSetProperties } from "../data/properties.js";
 import { REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
 import { fadeGrudges } from "./personality.js";
-import { NETWORKING_UPGRADE_COST, VICE_PRESIDENTS, VP_UNLOCK_LAPS } from "../data/careers.js";
+import { NETWORKING_UPGRADE_COST } from "../data/careers.js";
+import { scheduleConvention } from "./convention.js";
 import { isDebateRound, scheduleDebate } from "./debate.js";
 import { checkGoals } from "./goals.js";
+import { isMateHome, mateEffect } from "./modifiers.js";
+import { updateNews } from "./news.js";
 import { nextTile, passesHome } from "./routes.js";
 import {
   addLog,
@@ -18,11 +21,13 @@ import {
   getBuildCost,
   getCardById,
   getCurrentPlayer,
+  getFeeFor,
+  getLapIncome,
   getMortgageValue,
   getNetworkingIncome,
+  getNewsIncome,
   getRegionIncome,
   getPlayerById,
-  getPropertyRent,
   getPurchasePrice,
   getRoundsLeft,
   getStateControl,
@@ -67,19 +72,18 @@ function finishFirstLap(state, player) {
 
 function awardLap(state, player) {
   player.laps += 1;
-  const regionIncome = getRegionIncome(state, player.id);
-  const income = getNetworkingIncome(player) + regionIncome;
+  const income = getLapIncome(state, player);
+  const extras = [
+    [getRegionIncome(state, player.id), "from regions"],
+    [getNewsIncome(state, player.id), "from the news"],
+    [mateEffect(player, "lap", 0), "from your running mate"],
+  ].filter(([amount]) => amount);
   player.cash += income;
   addLog(
     state,
-    `💵 ${player.name} completes FEC Quarter #${player.laps} and collects ${formatMoney(income)} (Networking Lv.${player.networking}${regionIncome ? `, ${formatMoney(regionIncome)} from regions` : ""}).`,
+    `💵 ${player.name} completes FEC Quarter #${player.laps} and collects ${formatMoney(income)} (Networking Lv.${player.networking}${extras.map(([amount, source]) => `, ${formatMoney(amount)} ${source}`).join("")}).`,
     "money"
   );
-  if (player.laps >= VP_UNLOCK_LAPS && !player.vpChosen && !player.vpPromptShown && state.availableVPs.length > 0) {
-    player.vpPromptShown = true;
-    return "vp_unlocked";
-  }
-  return null;
 }
 
 export function chooseRoute(state, player, fork, routeId) {
@@ -92,13 +96,11 @@ export function chooseRoute(state, player, fork, routeId) {
 export function stepPlayer(state, player) {
   player.position = nextTile(player, player.position);
   if (player.firstLap && player.position === player.homeIndex) finishFirstLap(state, player);
-  return player.position === CORNER_INDICES.fec ? awardLap(state, player) : null;
+  if (player.position === CORNER_INDICES.fec) awardLap(state, player);
 }
 
 export function movePlayerBy(state, player, steps) {
-  let vpEvent = null;
-  for (let i = 0; i < steps; i++) vpEvent = stepPlayer(state, player) || vpEvent;
-  return vpEvent;
+  for (let i = 0; i < steps; i++) stepPlayer(state, player);
 }
 
 // Card jumps travel forward, so they can finish a first lap too
@@ -311,51 +313,6 @@ export function upgradeNetworking(state, playerId) {
   return { ok: true };
 }
 
-export function chooseVicePresident(state, playerId, vpId) {
-  const player = getPlayerById(state, playerId);
-  const vp = VICE_PRESIDENTS.find((v) => v.id === vpId);
-  if (!player || !vp || player.vpChosen || !state.availableVPs.includes(vpId)) {
-    return { ok: false, reason: "VP unavailable." };
-  }
-  player.vpId = vpId;
-  player.vpChosen = true;
-  state.availableVPs = state.availableVPs.filter((id) => id !== vpId);
-
-  switch (vpId) {
-    case "vp_senator":
-      player.cash += 100;
-      break;
-    case "vp_representative":
-      player.tradePermits += 2;
-      player.cash += 40;
-      break;
-    case "vp_tech_mogul":
-      if (player.networking < 3) player.networking += 1;
-      else player.cash += 150;
-      break;
-    case "vp_public_organizer":
-      player.protestCards += 1;
-      break;
-    case "vp_populist":
-      applyInstantCardEffect(state, player, { drawSpecial: 2 });
-      break;
-    case "vp_military_leader":
-      player.hasMilitaryVP = true;
-      player.unplacedMilitaryBases += 2;
-      break;
-    case "vp_governor":
-      player.vpDiscountBuild = true;
-      break;
-    case "vp_civil_rights":
-      player.approval += 6;
-      player.cash += 50;
-      break;
-  }
-
-  addLog(state, `🤝 ${player.name} taps ${vp.name} as running mate! (${vp.summary})`, "vp");
-  return { ok: true };
-}
-
 export function placeMilitaryBase(state, playerId, propertyId) {
   const player = getPlayerById(state, playerId);
   const slot = state.ownership[propertyId];
@@ -404,6 +361,10 @@ export function applyInstantCardEffect(state, player, effect) {
   if (effect.tradePermits) {
     player.tradePermits += effect.tradePermits;
     addLog(state, `${player.name} gains +${effect.tradePermits} Trade Permit(s).`, "special");
+  }
+  if (effect.protestCards) {
+    player.protestCards += effect.protestCards;
+    addLog(state, `${player.name} gains ${effect.protestCards} Protest card(s).`, "special");
   }
   if (effect.militaryBases) {
     player.unplacedMilitaryBases += effect.militaryBases;
@@ -571,7 +532,13 @@ export function resolveLanding(state, player) {
         text: `${owner.name} has mortgaged this endorsement — no campaign fee is owed!`,
       };
     }
-    const rent = getPropertyRent(state, tile.propertyId);
+    const rent = getFeeFor(state, player, tile.propertyId);
+    if (!rent) {
+      const why = isMateHome(player, prop.state)
+        ? `${STATES[prop.state].name} is your running mate's home state, so you never pay fees there.`
+        : "Nobody is paying campaign fees here while the news lasts.";
+      return { kind: "info", title: `${prop.name}: No Fee`, text: `${owner.name} holds this endorsement. ${why}` };
+    }
     return {
       kind: "pay_rent",
       propertyId: tile.propertyId,
@@ -621,6 +588,8 @@ export function advanceTurn(state) {
     state.round += 1;
     recordEvSnapshot(state);
     fadeGrudges(state);
+    updateNews(state);
+    scheduleConvention(state);
     if (isDebateRound(state)) scheduleDebate(state);
     const left = getRoundsLeft(state);
     if (left === 10 || left === 5) addLog(state, `🗳️ Election Day is near: ${left} rounds left!`, "state_win");

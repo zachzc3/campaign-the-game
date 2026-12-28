@@ -686,6 +686,7 @@ button:disabled {
 
 .podium-block {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   height: var(--height);
@@ -865,7 +866,7 @@ button:disabled {
   flex-direction: column;
   padding: 14px 16px;
   gap: 10px;
-  overflow: hidden;
+  overflow: clip; /* hidden would stop the news strip from sticking */
 }
 
 .center-header {
@@ -1303,23 +1304,6 @@ button:disabled {
   align-items: center;
   gap: 6px;
   cursor: pointer;
-}
-
-.vp-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 10px;
-}
-
-.vp-card {
-  background: #fff;
-  border: 1.5px solid var(--border);
-  border-radius: 10px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12.5px;
 }
 
 .victory-box {
@@ -2062,4 +2046,181 @@ button:disabled {
 .mini-badge.goal {
   background: #d1fae5;
   color: #065f46;
+}
+
+/* ==================== BREAKING NEWS ==================== */
+.news-ticker {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 2px solid #ea580c;
+  border-radius: 10px;
+  background: #fff7ed;
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+}
+
+/* Stays in view while the board scrolls sideways on a phone */
+.news-inner {
+  position: sticky;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: min(100%, calc(100vw - 64px));
+}
+
+.news-ticker.soon {
+  border-style: dashed;
+  background: #fff;
+}
+
+.news-label {
+  flex: none;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #c2410c;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.us-state-path.in-news {
+  stroke: #ea580c;
+  stroke-width: 3.2;
+}
+
+.us-state-callout.in-news rect {
+  stroke: #ea580c;
+  stroke-width: 2.6;
+}
+
+.tile.in-news {
+  box-shadow: inset 0 0 0 2px #ea580c;
+}
+
+.tile-news {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.deed-news {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.front-page {
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  background: #fffdf6;
+  text-align: center;
+}
+
+.paper-name {
+  padding-bottom: 6px;
+  border-bottom: 3px double var(--ink);
+  font-family: Georgia, serif;
+  font-weight: 700;
+}
+
+.paper-icon {
+  margin-top: 10px;
+  font-size: 44px;
+}
+
+.paper-headline {
+  margin: 4px 0 8px;
+  font-family: Georgia, serif;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.paper-rule {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.paper-when {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* ==================== CONVENTION ==================== */
+.mate-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.mate-card,
+.ticket {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.mate-card:not(:disabled):hover,
+.mate-card:focus-visible {
+  border-color: var(--navy);
+}
+
+.mate-card:disabled {
+  background: var(--cream-2);
+  cursor: default;
+}
+
+.mate-name,
+.ticket-names {
+  font-size: 15.5px;
+  font-weight: 800;
+}
+
+.mate-from {
+  color: var(--muted);
+}
+
+.mate-bad {
+  color: var(--crimson);
+}
+
+.mate-taken {
+  font-weight: 800;
+}
+
+.ticket {
+  margin-bottom: 8px;
+  border-left: 5px solid var(--p-color);
+}
+
+.debate-mate {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.podium-block small {
+  display: block;
+  font-size: 10px;
 }

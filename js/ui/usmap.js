@@ -5,6 +5,7 @@
 import { STATES } from "../data/states.js";
 import { STATE_PATHS, STATE_LABELS, CALLOUT_STATES } from "../data/uspaths.js";
 import { getStateProperties } from "../data/properties.js";
+import { getStoryIn } from "../engine/modifiers.js";
 import { getPlayerById, getStateControl, getStateOwnershipBreakdown } from "../engine/state.js";
 
 export function renderUSMapSVG(state, interactive = true) {
@@ -54,9 +55,10 @@ export function renderUSMapSVG(state, interactive = true) {
       statusLabel = `Contested (${ownedCount}/${props.length})`;
     }
 
-    const title = `${st.name} (${st.ev} EV) — ${statusLabel} [${ownedCount}/${props.length} props]`;
+    const story = getStoryIn(state, code);
+    const title = `${st.name} (${st.ev} EV) — ${statusLabel} [${ownedCount}/${props.length} props]${story ? `. ${story.icon} ${story.rule}` : ""}`;
     statePaths.push(
-      `<path class="us-state-path ${interactive ? "interactive" : ""}" data-state="${code}" d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"><title>${title}</title></path>`
+      `<path class="us-state-path ${interactive ? "interactive" : ""} ${story ? "in-news" : ""}" data-state="${code}" d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"><title>${title}</title></path>`
     );
 
     const pos = STATE_LABELS[code];
@@ -89,7 +91,7 @@ export function renderUSMapSVG(state, interactive = true) {
       stroke = "#92400e";
     }
     return `
-      <g class="us-state-callout ${interactive ? "interactive" : ""}" data-state="${code}">
+      <g class="us-state-callout ${interactive ? "interactive" : ""} ${getStoryIn(state, code) ? "in-news" : ""}" data-state="${code}">
         <rect x="${x}" y="${y}" width="54" height="20" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1.2"></rect>
         <text x="${x + 27}" y="${y + 13.5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${textFill}" stroke="${textFill === "#ffffff" ? "rgba(0,0,0,0.28)" : "rgba(255,255,255,0.65)"}" stroke-width="1.8" paint-order="stroke">${code} ${st.ev}</text>
         <title>${st.name} (${st.ev} EV) — ${ownedCount}/${props.length} props</title>

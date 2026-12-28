@@ -5,8 +5,9 @@ import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS } from "./data/properties.js";
 import { REGIONS, REGION_OF } from "./data/regions.js";
 import { STATES } from "./data/states.js";
 import { GOALS, GOAL_APPROVAL, GOAL_MAP, GOAL_SWAP_COST } from "./data/goals.js";
+import { NEWS_STORIES } from "./data/news.js";
 import { PERSONALITIES } from "./data/personalities.js";
-import { VICE_PRESIDENTS, NETWORKING_INCOME, VP_UNLOCK_LAPS } from "./data/careers.js";
+import { MATE_HOME_BONUS, MATE_MAP, NETWORKING_INCOME, RUNNING_MATES } from "./data/careers.js";
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS } from "./data/cards.js";
 import {
   DEFAULT_OPTIONS,
@@ -38,7 +39,6 @@ import {
   buyProperty,
   buildStructure,
   chooseRoute,
-  chooseVicePresident,
   executeTrade,
   mortgageProperty,
   movePlayerBy,
@@ -56,6 +56,9 @@ import {
 } from "./engine/rules.js";
 import { BID_STEP, finishBotBidding, getOpeningPrice, raiseByBot } from "./engine/auction.js";
 import { contestProperty } from "./engine/contest.js";
+import { CONVENTION_ROUND, chooseMate, closeConvention } from "./engine/convention.js";
+import { NEWS_EVERY, NEWS_FIRST_ROUND, NEWS_LENGTH, getHeadline } from "./engine/news.js";
+import { newsEffect } from "./engine/modifiers.js";
 import { aiDebateBid, holdDebate } from "./engine/debate.js";
 import { aiChooseGoal, chooseGoal, dealGoals, getGoal, swapGoal } from "./engine/goals.js";
 import { getLine, getPersonality } from "./engine/personality.js";
@@ -65,7 +68,7 @@ import {
   aiChooseGovernor,
   aiChooseMilitaryBaseTargets,
   aiChooseRoute,
-  aiChooseVP,
+  aiChooseMate,
   aiDoPostMoveActions,
   aiEvaluateTrade,
   aiFindProactiveTrade,
@@ -88,13 +91,16 @@ import {
   renderGoalChoices,
   renderGoalDone,
   renderHomeBody,
+  renderMateChoices,
   renderMyPropertiesBody,
+  renderNewsBody,
   renderQuote,
   renderRegionBody,
   renderRivalsBody,
   renderRouteBody,
   renderSetupScreen,
   renderStateInspector,
+  renderTickets,
 } from "./ui/render.js";
 import { renderEvChartSVG } from "./ui/usmap.js";
 import { runElectionNight } from "./ui/electionnight.js";
@@ -232,6 +238,12 @@ function renderSetup() {
   document.getElementById("opt-goals")?.addEventListener("change", (e) => {
     setupOptions.secretGoals = e.target.value === "on";
   });
+  document.getElementById("opt-mates")?.addEventListener("change", (e) => {
+    setupOptions.runningMates = e.target.value === "on";
+  });
+  document.getElementById("opt-news")?.addEventListener("change", (e) => {
+    setupOptions.mapNews = e.target.value === "on";
+  });
   document.getElementById("opt-swing")?.addEventListener("change", (e) => {
     setupOptions.swingStates = e.target.value === "on";
   });
@@ -366,6 +378,13 @@ function renderGame() {
   });
   document.getElementById("btn-show-victory")?.addEventListener("click", openVictoryModal);
   document.getElementById("btn-replay-night")?.addEventListener("click", openElectionNight);
+
+  appEl.querySelectorAll("[data-news]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const live = btn.dataset.news === "live";
+      showNews(live ? gameState.news.active : gameState.news.next, live ? "🗞️ In the News" : "📡 Coming Next Round");
+    });
+  });
 
   popClaimedTiles();
   followPlayer();
@@ -541,9 +560,9 @@ function withRoute(player, steps, onReady) {
 function animateMovePlayer(player, steps, onComplete) {
   const fast = gameState.options?.speed === "fast";
   if (fast || steps <= 0) {
-    const vpEvent = movePlayerBy(gameState, player, steps);
+    movePlayerBy(gameState, player, steps);
     renderGame();
-    onComplete(vpEvent);
+    onComplete();
     return;
   }
 
@@ -551,13 +570,11 @@ function animateMovePlayer(player, steps, onComplete) {
   uiState.moving = true;
   uiState.hoppingPlayerId = player.id;
   let remaining = steps;
-  let vpUnlocked = null;
   const stepMs = Math.max(55, Math.min(130, 950 / steps));
 
   const tick = () => {
     if (gameState !== game) return;
-    const ev = stepPlayer(gameState, player);
-    if (ev === "vp_unlocked") vpUnlocked = ev;
+    stepPlayer(gameState, player);
     remaining -= 1;
     renderGame();
     if (remaining > 0) {
@@ -566,7 +583,7 @@ function animateMovePlayer(player, steps, onComplete) {
       uiState.moving = false;
       uiState.hoppingPlayerId = null;
       renderGame();
-      onComplete(vpUnlocked);
+      onComplete();
     }
   };
   setTimeout(tick, stepMs);
@@ -933,7 +950,7 @@ function onHumanRoll() {
     }
 
     withRoute(player, sum, () => {
-      animateMovePlayer(player, sum, (vpEvent) => {
+      animateMovePlayer(player, sum, () => {
         gameState.rolledThisTurn = !isDoubles || player.inJail;
         const landing = resolveLanding(gameState, player);
 
@@ -942,14 +959,7 @@ function onHumanRoll() {
           if (gameState.phase === "ended") {
             return openElectionNight();
           }
-          if (vpEvent === "vp_unlocked" && !player.vpChosen && gameState.availableVPs.length > 0) {
-            openVPModal(player, () => {
-              persist();
-              renderGame();
-            });
-          } else {
-            renderGame();
-          }
+          renderGame();
         };
 
         presentLandingModal(player, landing, afterLanding);
@@ -1254,15 +1264,95 @@ function finishTurn() {
   startNextTurn();
 }
 
-// Finished goals come first, then a debate if one is due, then the next turn
+// Finished goals come first, then any news, convention or debate that's due, then the next turn
 function startNextTurn() {
-  announceGoals(() => {
+  announceGoals(() => announceNews(() => openConvention(() => {
     if (!gameState.pendingDebate) return maybeRunAITurn();
     openDebate(() => {
       persist();
       renderGame();
       maybeRunAITurn();
     });
+  })));
+}
+
+const hasHuman = () => gameState.players.some((p) => !p.isAI);
+
+// ==================== BREAKING NEWS ====================
+function showNews(item, title, onDone) {
+  showModal({
+    title,
+    body: renderNewsBody(gameState, item),
+    dismissible: !onDone,
+    buttons: [{ label: "Continue", cls: "btn-primary", onClick: onDone }],
+  });
+}
+
+function announceNews(onDone) {
+  const news = gameState.news;
+  if (!news?.flash) return onDone();
+  const done = () => {
+    news.flash = false;
+    persist();
+    onDone();
+  };
+  if (!news.active || !hasHuman()) {
+    if (news.active) showToast(`🗞️ ${getHeadline(news.active)}`);
+    return done();
+  }
+  playCard();
+  showNews(news.active, "🗞️ Breaking News", done);
+}
+
+// ==================== CONVENTION ====================
+// Candidates pick one at a time. Each pick is saved, so a reload carries on from the same spot.
+function openConvention(onDone) {
+  const { convention } = gameState;
+  if (!convention) return onDone();
+  const finish = () => {
+    closeConvention(gameState);
+    persist();
+    renderGame();
+    onDone();
+  };
+
+  if (!convention.order.length) {
+    if (!hasHuman() || !convention.choices.some((c) => c.takenBy)) return finish();
+    return showModal({
+      title: "🎪 The Tickets Are Set",
+      body: renderTickets(gameState),
+      dismissible: false,
+      buttons: [{ label: "Continue", cls: "btn-primary", onClick: finish }],
+    });
+  }
+
+  const player = getPlayerById(gameState, convention.order[0]);
+  const pick = (mateId) => {
+    if (!chooseMate(gameState, player.id, mateId).ok) return;
+    persist();
+    renderGame();
+    openConvention(onDone);
+  };
+  if (player.isAI) {
+    const mateId = aiChooseMate(gameState, player);
+    showToast(`🤝 ${player.name} picks ${MATE_MAP[mateId].name}`);
+    say(player, "mate", { mate: MATE_MAP[mateId].name });
+    return pick(mateId);
+  }
+  showModal({
+    title: `🎪 ${escapeHtml(player.name)}: Pick a Running Mate`,
+    body: renderMateChoices(gameState, player),
+    wide: true,
+    dismissible: false,
+    onMount: (el) => {
+      el.querySelectorAll("[data-mate]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          playStateWin();
+          closeModal();
+          pick(btn.dataset.mate);
+        });
+      });
+    },
   });
 }
 
@@ -1384,10 +1474,14 @@ function toastRivalWin(res, prop) {
 }
 
 function approvalPriceNote(player, prop) {
-  const diff = getPurchasePrice(gameState, player, prop.id) - prop.cost;
+  const price = getPurchasePrice(gameState, player, prop.id);
+  const diff = price - prop.cost;
   if (!diff) return "";
-  const tier = getApprovalTier(player.approval).name;
-  return `<p style="text-align:center;font-size:13px;font-weight:700;color:var(${diff < 0 ? "--emerald" : "--crimson"})">📊 ${tier} approval: ${formatMoney(Math.abs(diff))} ${diff < 0 ? "off the list price" : "over the list price"}</p>`;
+  const reasons = [
+    getApprovalTier(player.approval).price !== 1 && gameState.options.approvalPrices ? `${getApprovalTier(player.approval).name} approval` : "",
+    newsEffect(gameState, prop.state, "price", 1) !== 1 ? "in the news" : "",
+  ].filter(Boolean).join(", ");
+  return `<p style="text-align:center;font-size:13px;font-weight:700;color:var(${diff < 0 ? "--emerald" : "--crimson"})">📊 ${reasons.charAt(0).toUpperCase()}${reasons.slice(1)}: ${formatMoney(Math.abs(diff))} ${diff < 0 ? "off the list price" : "over the list price"}</p>`;
 }
 
 function rivalWinWarning(player, prop) {
@@ -1466,11 +1560,7 @@ function runOneAIRoll(player) {
 
   const fork = forkAhead(player, sum);
   if (fork) chooseRoute(gameState, player, fork, aiChooseRoute(gameState, player, fork, sum));
-  const vpEvent = movePlayerBy(gameState, player, sum);
-  if (vpEvent === "vp_unlocked" && !player.vpChosen) {
-    const vpId = aiChooseVP(gameState);
-    if (vpId) chooseVicePresident(gameState, player.id, vpId);
-  }
+  movePlayerBy(gameState, player, sum);
 
   const landing = resolveLanding(gameState, player);
   let recap = `${player.name} rolled ${sum} → ${BOARD_TILES[player.position].label}`;
@@ -1909,37 +1999,6 @@ function askHumanTrade(from, target, giveProps, recvProps, cashDelta) {
   });
 }
 
-function openVPModal(player, onDone) {
-  const cards = gameState.availableVPs
-    .map((id) => VICE_PRESIDENTS.find((v) => v.id === id))
-    .map(
-      (vp) => `
-      <div class="vp-card">
-        <strong>${vp.icon} ${vp.name}</strong>
-        <span style="color:var(--muted)">${vp.summary}</span>
-        <button class="btn btn-sm btn-primary" data-pick-vp="${vp.id}">Select VP</button>
-      </div>`
-    )
-    .join("");
-  showModal({
-    title: `🤝 ${player.name}: Pick Your Vice President!`,
-    body: `<p style="margin-top:0">You completed ${VP_UNLOCK_LAPS} laps around the country! Choose your running mate:</p><div class="vp-grid">${cards}</div>`,
-    wide: true,
-    dismissible: false,
-    buttons: [],
-    onMount: (el) => {
-      el.querySelectorAll("[data-pick-vp]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          chooseVicePresident(gameState, player.id, btn.dataset.pickVp);
-          playStateWin();
-          closeModal();
-          if (onDone) onDone();
-        });
-      });
-    },
-  });
-}
-
 function openDeckCustomizerModal() {
   const disabled = new Set(setupOptions.disabledCards);
   const section = (title, cards, labelKey) => `
@@ -2084,7 +2143,10 @@ function openRulesModal() {
           <li><strong>Toxic</strong> (-15 or less): 20% more, -2 to rolls</li>
         </ul>
         <p>Auction bids and trades aren't affected. Approval also sways Leaks, October Surprises, the FEC Audit and Election Day ties.</p>
-        <p><strong>Vice Presidents:</strong> Unlock after completing ${VP_UNLOCK_LAPS} full laps around the board.</p>
+        <p><strong>Running Mates:</strong> In round ${CONVENTION_ROUND} everyone picks a running mate at the convention. Whoever has the fewest Electoral Votes picks first, and nobody can pick the same one. Each brings a perk and a drawback, and comes from a random state. In that state you never pay campaign fees and you get +${MATE_HOME_BONUS} on contest rolls, attacking or defending. (Can be turned off at setup.)</p>
+        <ul>${RUNNING_MATES.map((m) => `<li>${m.icon} <strong>${m.name}</strong> (${m.role}): ${m.perk} ${m.drawback}</li>`).join("")}</ul>
+        <p><strong>Breaking News:</strong> A headline changes the rules in part of the country every ${NEWS_EVERY} rounds, starting in round ${NEWS_FIRST_ROUND}, and lasts ${NEWS_LENGTH} rounds. You see it coming one round early. Affected states glow orange on the map. (Can be turned off at setup.)</p>
+        <ul>${NEWS_STORIES.map((n) => `<li>${n.icon} <strong>${n.headline.replace("the {area}", "a Region")}:</strong> ${n.rule}</li>`).join("")}</ul>
         <p><strong>Trading:</strong> Start with 3 Trade Permits. Max 5 properties changing hands, max $1B cash, 1 trade per turn. Both players spend 1 permit. AI candidates also trade with each other.</p>
       </div>
     `,

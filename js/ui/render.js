@@ -5,8 +5,12 @@ import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS, getSetProperties, getStateProp
 import { getLandmark } from "../data/landmarks.js";
 import { REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
-import { CAREERS, NETWORKING_UPGRADE_COST, VICE_PRESIDENTS } from "../data/careers.js";
+import { CAREERS, MATE_HOME_BONUS, MATE_MAP, NETWORKING_UPGRADE_COST } from "../data/careers.js";
 import { GOAL_APPROVAL, GOAL_MAP, GOAL_SWAP_COST } from "../data/goals.js";
+import { NEWS_MAP } from "../data/news.js";
+import { CONVENTION_ROUND, getDebateBonus, getMate, roundsToConvention } from "../engine/convention.js";
+import { getStoryIn } from "../engine/modifiers.js";
+import { getHeadline } from "../engine/news.js";
 import { canSwapGoal, getGoal, getGoalProgress } from "../engine/goals.js";
 import { PERSONALITIES, PERSONALITY_MAP } from "../data/personalities.js";
 import { getLine, getPersonality, getTopGrudge } from "../engine/personality.js";
@@ -20,6 +24,8 @@ import {
   getCurrentPlayer,
   getMortgageValue,
   REGION_BONUS,
+  getFeeFor,
+  getRegionBonus,
   getLapIncome,
   getNetworkingIncome,
   getRegionStandings,
@@ -105,11 +111,92 @@ function renderRegionBar(state) {
         <button class="region-card region-${r.id}" data-region="${r.id}">
           <span class="region-name">${r.name}</span>
           <span class="region-shares">${shares}</span>
-          <span class="region-leader">${leader ? `<b style="color:${leader.color}">${leader.careerIcon} ${escapeHtml(leader.name)}</b>${bonus ? ` +${formatMoney(REGION_BONUS)}` : ""}` : "No leader"}</span>
+          <span class="region-leader">${leader ? `<b style="color:${leader.color}">${leader.careerIcon} ${escapeHtml(leader.name)}</b>${bonus ? ` +${formatMoney(getRegionBonus(state, r.id))}` : ""}` : "No leader"}</span>
         </button>`;
     })
     .join("");
   return `<div class="region-bar">${cards}</div>`;
+}
+
+// The story in effect, or the one coming next round. Tapping it explains it.
+function renderNewsTicker(state) {
+  if (state.phase === "ended") return "";
+  const { active, next } = state.news || {};
+  const strip = (item, label, cls) => {
+    const story = NEWS_MAP[item.id];
+    return `
+      <button class="news-ticker ${cls}" data-news="${cls}">
+        <span class="news-inner">
+          <span class="news-label">${label}</span>
+          <span><b>${story.icon} ${getHeadline(item)}.</b> ${story.rule}</span>
+        </span>
+      </button>`;
+  };
+  const left = active ? active.until - state.round + 1 : 0;
+  return (active ? strip(active, left === 1 ? "Last round" : `${left} rounds left`, "live") : "") + (next ? strip(next, "Next round", "soon") : "");
+}
+
+export function renderNewsBody(state, item) {
+  const story = NEWS_MAP[item.id];
+  const chips = item.states
+    .map((code) => {
+      const control = getStateControl(state, code);
+      const owner = control && control !== "mixed" ? getPlayerById(state, control) : null;
+      return `<span class="region-state" ${owner ? `style="background:${owner.color};color:#fff"` : ""}>${code} ${STATES[code].ev}</span>`;
+    })
+    .join("");
+  return `
+    <div class="front-page">
+      <div class="paper-name">The Campaign Courier</div>
+      <div class="paper-icon">${story.icon}</div>
+      <div class="paper-headline">${getHeadline(item)}</div>
+      <div class="paper-rule">${story.rule}</div>
+      <div class="paper-when">${item.until ? `Through round ${item.until}` : "Starts next round"}</div>
+    </div>
+    <div class="region-states">${chips}</div>`;
+}
+
+const mateFacts = (mate, homeState) => `
+  <span class="mate-good">👍 ${mate.perk}</span>
+  <span class="mate-good">🏠 In ${STATES[homeState].name}: you never pay fees, and get +${MATE_HOME_BONUS} on contest rolls.</span>
+  <span class="mate-bad">👎 ${mate.drawback}</span>`;
+
+const holderText = (state, player, stateCode) => {
+  const control = getStateControl(state, stateCode);
+  if (!control) return "Nobody holds it yet";
+  return control === player.id ? "You hold it" : `${escapeHtml(getPlayerById(state, control).name)} holds it`;
+};
+
+export function renderMateChoices(state, player) {
+  const { choices, order } = state.convention;
+  const after = order.length - 1;
+  const cards = choices
+    .map(({ id, homeState, takenBy }) => {
+      const mate = MATE_MAP[id];
+      const taker = takenBy ? getPlayerById(state, takenBy) : null;
+      return `
+        <button class="mate-card" data-mate="${id}" ${taker ? "disabled" : ""}>
+          <span class="mate-name">${mate.icon} ${mate.name}</span>
+          <span class="mate-from">${mate.role} from ${STATES[homeState].name} (${STATES[homeState].ev} EV). ${holderText(state, player, homeState)}.</span>
+          ${taker ? `<span class="mate-taken" style="color:${taker.color}">Joined ${escapeHtml(taker.name)}</span>` : mateFacts(mate, homeState)}
+        </button>`;
+    })
+    .join("");
+  return `<p style="margin-top:0">Whoever is furthest behind picks first. ${after ? `${after} ${after === 1 ? "candidate picks" : "candidates pick"} after you.` : "You pick last."}</p><div class="mate-choices">${cards}</div>`;
+}
+
+export function renderTickets(state) {
+  return state.players
+    .filter((p) => p.ticket)
+    .map((p) => {
+      const mate = MATE_MAP[p.ticket.id];
+      return `
+        <div class="ticket" style="--p-color:${p.color}">
+          <div class="ticket-names">${p.careerIcon} ${escapeHtml(p.name)} and ${mate.icon} ${mate.name}</div>
+          ${mateFacts(mate, p.ticket.homeState).replace(/you never pay/, "never pays").replace(/ and get /, " and gets ")}
+        </div>`;
+    })
+    .join("");
 }
 
 export function renderRegionBody(state, regionId) {
@@ -126,7 +213,7 @@ export function renderRegionBody(state, regionId) {
     })
     .join("");
   const rule = state.options.regionBonus
-    ? `<p style="font-size:13.5px">Whoever holds the most Electoral Votes here collects an extra <strong>${formatMoney(REGION_BONUS)}</strong> each time they pass FEC Quarter. A tie pays nobody.</p>`
+    ? `<p style="font-size:13.5px">Whoever holds the most Electoral Votes here collects an extra <strong>${formatMoney(getRegionBonus(state, regionId))}</strong> each time they pass FEC Quarter. A tie pays nobody.</p>`
     : "";
   return `<div>${rows}</div>${rule}<div class="region-states">${states}</div>`;
 }
@@ -139,6 +226,7 @@ export function renderDebateBidBody(state, player) {
     .join("");
   return `
     <p class="debate-topic">Tonight's topic: <strong>${state.pendingDebate.topic}</strong></p>
+    ${getDebateBonus(player) ? `<p class="debate-mate">🤝 With ${getMate(player).name} on your ticket, your bid counts for ${formatMoney(Math.abs(getDebateBonus(player)))} ${getDebateBonus(player) > 0 ? "more" : "less"} (if you bid at all).</p>` : ""}
     <p style="font-size:14px">Bid cash on debate prep in secret. The top bid wins <strong>+${DEBATE_WIN_APPROVAL} Approval</strong>, and last place loses ${-DEBATE_LAST_APPROVAL}. Everyone's bid is spent, win or lose, and goes to the Donor Ball.</p>
     ${rivals}
     <div class="debate-bid">
@@ -152,22 +240,22 @@ export function renderDebateBidBody(state, player) {
 
 // Podiums rise one at a time, lowest bid first, so the winner lands last
 export function renderDebateResult(state, result) {
-  const top = Math.max(1, ...result.entries.map((e) => e.bid));
+  const top = Math.max(1, ...result.entries.map((e) => e.score));
   const podiums = result.entries
     .map((entry, rank) => {
       const p = getPlayerById(state, entry.playerId);
       const change = entry.approvalChange;
       const delay = (result.entries.length - 1 - rank) * 0.7;
       return `
-        <div class="podium ${entry.playerId === result.winnerId ? "winner" : ""}" style="--p-color:${p.color};--delay:${delay}s;--height:${40 + Math.round((entry.bid / top) * 90)}px">
+        <div class="podium ${entry.playerId === result.winnerId ? "winner" : ""}" style="--p-color:${p.color};--delay:${delay}s;--height:${40 + Math.round((entry.score / top) * 90)}px">
           <div class="podium-who">${p.careerIcon}<br><b>${escapeHtml(p.name)}</b></div>
-          <div class="podium-block"><strong>${formatMoney(entry.bid)}</strong></div>
+          <div class="podium-block"><strong>${formatMoney(entry.bid)}</strong>${entry.score !== entry.bid ? `<small>counts as ${formatMoney(entry.score)}</small>` : ""}</div>
           <div class="podium-change">${change ? `${change > 0 ? "+" : ""}${change} Approval` : "No change"}</div>
         </div>`;
     })
     .join("");
   const winner = result.winnerId ? getPlayerById(state, result.winnerId) : null;
-  const line = winner ? `<b style="color:${winner.color}">${escapeHtml(winner.name)}</b> wins the night.` : "Nobody spent a dime on prep, so nobody won.";
+  const line = winner ? `<b style="color:${winner.color}">${escapeHtml(winner.name)}</b> wins the night.` : "Nobody prepared enough, so nobody won.";
   return `<p class="debate-topic">${result.topic}</p><div class="podiums">${podiums}</div><p class="debate-line" style="--delay:${result.entries.length * 0.7}s">${line}</p>`;
 }
 
@@ -179,7 +267,8 @@ function describeLanding(state, player, index) {
   if (slot.ownerId) {
     const owner = getPlayerById(state, slot.ownerId);
     if (slot.mortgaged) return `${escapeHtml(owner.name)}'s, mortgaged (no charge)`;
-    return `Pay ${escapeHtml(owner.name)} ${formatMoney(getPropertyRent(state, tile.propertyId))}`;
+    const fee = getFeeFor(state, player, tile.propertyId);
+    return fee ? `Pay ${escapeHtml(owner.name)} ${formatMoney(fee)}` : `${escapeHtml(owner.name)}'s, but no fee for you`;
   }
   if (!isOpenTo(state, player, tile.propertyId)) return "Not open to you yet";
   return `Open for ${formatMoney(getPurchasePrice(state, player, tile.propertyId))}`;
@@ -346,6 +435,20 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
             </select>
           </div>
           <div class="opt-group">
+            <label for="opt-mates">Running Mates</label>
+            <select id="opt-mates">
+              <option value="on" ${setupOptions.runningMates ? "selected" : ""}>On (convention in round ${CONVENTION_ROUND})</option>
+              <option value="off" ${!setupOptions.runningMates ? "selected" : ""}>Off</option>
+            </select>
+          </div>
+          <div class="opt-group">
+            <label for="opt-news">Breaking News</label>
+            <select id="opt-news">
+              <option value="on" ${setupOptions.mapNews ? "selected" : ""}>On (headlines change the map)</option>
+              <option value="off" ${!setupOptions.mapNews ? "selected" : ""}>Off</option>
+            </select>
+          </div>
+          <div class="opt-group">
             <label for="opt-ai-diff">AI Difficulty</label>
             <select id="opt-ai-diff">
               <option value="casual" ${setupOptions.aiDifficulty === "casual" ? "selected" : ""}>Casual</option>
@@ -387,6 +490,7 @@ export function renderGameShell(state, uiState = {}) {
   const current = getCurrentPlayer(state);
   const lapIncome = getLapIncome(state, current);
   const debateIn = roundsToDebate(state);
+  const conventionIn = roundsToConvention(state);
   const sidebarTab = uiState.sidebarTab || "wire";
   const diceRolling = Boolean(uiState.diceRolling);
   const hoppingPlayerId = uiState.hoppingPlayerId || null;
@@ -424,6 +528,8 @@ export function renderGameShell(state, uiState = {}) {
       if (slot.mortgaged) extraClass += " mortgaged";
       if (!owner && lapViewer && !isOpenTo(state, lapViewer, prop.id)) extraClass += " locked";
       const homeOf = state.players.find((p) => p.homeState === prop.state);
+      const story = getStoryIn(state, prop.state);
+      if (story) extraClass += " in-news";
       const pips = slot.hasHQ ? "★" : slot.centers > 0 ? "▪".repeat(slot.centers) : "";
       inner = `
         <div class="tile-bar" style="background:${set.color}"></div>
@@ -433,6 +539,7 @@ export function renderGameShell(state, uiState = {}) {
         ${slot.militaryBase ? `<div class="tile-base" title="Military Base (+10% rent)">🎖</div>` : ""}
         ${pips ? `<div class="tile-pips" style="color:${owner ? owner.color : "#111"}" title="${slot.hasHQ ? "Campaign HQ" : `${slot.centers} Center(s)`}">${pips}</div>` : ""}
         ${homeOf ? `<div class="tile-home" title="Home state of ${escapeHtml(homeOf.name)}">🏠</div>` : ""}
+        ${story ? `<div class="tile-news" title="${story.rule}">${story.icon}</div>` : ""}
       `;
     } else {
       const [icon, label] = { leak: ["📰", "Leak"], october: ["🎃", "October"], special: ["⚡", "Special"] }[tile.type];
@@ -492,7 +599,7 @@ export function renderGameShell(state, uiState = {}) {
       const isCur = p.id === current.id;
       const persona = getPersonality(p);
       const grudge = getTopGrudge(p);
-      const vpObj = p.vpId ? VICE_PRESIDENTS.find((v) => v.id === p.vpId) : null;
+      const mate = getMate(p);
       return `
         <div class="player-card ${isCur ? "active" : ""}" style="--p-color:${p.color}">
           <div class="pc-top">
@@ -517,7 +624,7 @@ export function renderGameShell(state, uiState = {}) {
             ${p.homeState ? `<span class="mini-badge">🏠 ${STATES[p.homeState].name}</span>` : ""}
             ${p.firstLap ? `<span class="mini-badge vp">First lap: buying in the ${REGIONS[p.homeRegion].name} only</span>` : ""}
             ${p.inJail ? `<span class="mini-badge jail">JAILED</span>` : ""}
-            ${vpObj ? `<span class="mini-badge vp">${vpObj.icon} ${vpObj.name}</span>` : ""}
+            ${mate ? `<span class="mini-badge vp" title="${mate.perk} ${mate.drawback}">🤝 ${mate.name}${p.ticket ? ` of ${STATES[p.ticket.homeState].name}` : ""}</span>` : ""}
             ${p.protestCards > 0 ? `<span class="mini-badge">📢 Protest ×${p.protestCards}</span>` : ""}
             ${p.pardonCards > 0 ? `<span class="mini-badge">🪪 Pardon ×${p.pardonCards}</span>` : ""}
             ${p.inspireCards > 0 ? `<span class="mini-badge">✊ Inspire ×${p.inspireCards}</span>` : ""}
@@ -557,6 +664,7 @@ export function renderGameShell(state, uiState = {}) {
         <span class="stat-chip">Round ${state.round}${state.options.electionRound ? ` of ${state.options.electionRound}` : ""}</span>
         ${state.phase !== "ended" && getRoundsLeft(state) <= 10 ? `<span class="stat-chip election">🗳️ ${getRoundsLeft(state) === 1 ? "Final round!" : `Election Day: ${getRoundsLeft(state)} rounds left`}</span>` : ""}
         ${debateIn !== null && state.phase !== "ended" ? `<span class="stat-chip">🎤 Debate in ${debateIn} round${debateIn === 1 ? "" : "s"}</span>` : ""}
+        ${conventionIn !== null && conventionIn <= 10 && state.phase !== "ended" ? `<span class="stat-chip">🎪 Convention in ${conventionIn} round${conventionIn === 1 ? "" : "s"}</span>` : ""}
         <span class="stat-chip">Target: ${state.targetEV} EV</span>
         <span class="stat-chip pot">🎉 Donor Ball: ${formatMoney(state.donorBallPot)}</span>
       </div>
@@ -587,6 +695,7 @@ export function renderGameShell(state, uiState = {}) {
               <div class="hover-lens" id="hover-lens"></div>
             </div>
 
+            ${renderNewsTicker(state)}
             ${renderRegionBar(state)}
 
             <div class="turn-banner" style="border-left-color:${current.color}">
@@ -689,6 +798,7 @@ export function renderDeedCard(state, propertyId) {
   const st = STATES[prop.state];
   const slot = state.ownership[propertyId];
   const owner = slot.ownerId ? getPlayerById(state, slot.ownerId) : null;
+  const story = getStoryIn(state, prop.state);
   const currentRent = owner ? getPropertyRent(state, propertyId) : prop.rents[0];
 
   return `
@@ -716,6 +826,7 @@ export function renderDeedCard(state, propertyId) {
                </div>`
             : `<div style="margin-top:8px;font-size:12px;text-align:center;color:var(--emerald);font-weight:800">Available for Endorsement</div>`
         }
+        ${story ? `<div class="deed-news">${story.icon} In the news: ${story.rule.charAt(0).toLowerCase()}${story.rule.slice(1)}</div>` : ""}
       </div>
     </div>
   `;
@@ -925,7 +1036,7 @@ export function renderContestBody(state, player) {
           <span>${effects ? `If you win: <strong>${effects}</strong>` : `<span style="color:var(--muted)">No EV change on its own</span>`}</span>
           <span style="color:var(--muted)">Rolls: you ${signed(attack)}, them ${signed(defense)}</span>
           <button class="btn btn-sm btn-crimson" data-contest="${prop.id}" ${check.ok ? "" : "disabled"}>
-            ${check.ok ? `Contest for ${formatMoney(getContestCost(prop.id))} (${Math.round(odds * 100)}% chance)` : check.reason}
+            ${check.ok ? `Contest for ${formatMoney(getContestCost(state, player, prop.id))} (${Math.round(odds * 100)}% chance)` : check.reason}
           </button>
         </div>`;
     })

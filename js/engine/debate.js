@@ -2,6 +2,7 @@
 
 import { trait } from "./personality.js";
 import { goalTrait } from "./goals.js";
+import { mateEffect } from "./modifiers.js";
 import { addLog, calculatePlayerEV, formatMoney, getApprovalTier, getRoundsLeft } from "./state.js";
 
 export const DEBATE_EVERY = 10;
@@ -53,25 +54,30 @@ export function aiDebateBid(state, player) {
 // Every bid is spent, win or lose. A tied top bid goes to whoever is behind on Electoral Votes.
 export function holdDebate(state, bids) {
   const ranked = state.players
-    .map((player) => ({
-      player,
-      bid: Math.max(0, Math.min(bids[player.id] || 0, getMaxDebateBid(player))),
-      ev: calculatePlayerEV(state, player.id).ev,
-    }))
-    .sort((a, b) => b.bid - a.bid || a.ev - b.ev || a.player.approval - b.player.approval);
+    .map((player) => {
+      const bid = Math.max(0, Math.min(bids[player.id] || 0, getMaxDebateBid(player)));
+      // A running mate can make a bid count for more or less, but only if there is one
+      const score = bid ? Math.max(0, bid + mateEffect(player, "debate", 0)) : 0;
+      return { player, bid, score, ev: calculatePlayerEV(state, player.id).ev };
+    })
+    .sort((a, b) => b.score - a.score || a.ev - b.ev || a.player.approval - b.player.approval);
   const { number, topic } = state.pendingDebate;
   state.pendingDebate = null;
 
-  const entries = ranked.map(({ player, bid }) => ({ playerId: player.id, bid, approvalChange: 0 }));
-  const top = ranked[0].bid;
-  const lowest = ranked.at(-1).bid;
+  const entries = ranked.map(({ player, bid, score }) => ({ playerId: player.id, bid, score, approvalChange: 0 }));
+  const top = ranked[0].score;
+  const lowest = ranked.at(-1).score;
   if (top === 0) {
-    addLog(state, "🎤 Nobody prepared for the debate, so nobody won it.");
+    ranked.forEach(({ player, bid }) => {
+      player.cash -= bid;
+      state.donorBallPot += bid;
+    });
+    addLog(state, "🎤 Nobody prepared enough for the debate, so nobody won it.");
     return { number, topic, entries, winnerId: null };
   }
   entries[0].approvalChange = DEBATE_WIN_APPROVAL;
   // Only a clear last place gets punished
-  if (lowest < top && ranked.filter((r) => r.bid === lowest).length === 1) entries.at(-1).approvalChange = DEBATE_LAST_APPROVAL;
+  if (lowest < top && ranked.filter((r) => r.score === lowest).length === 1) entries.at(-1).approvalChange = DEBATE_LAST_APPROVAL;
 
   ranked.forEach(({ player, bid }, i) => {
     player.cash -= bid;
@@ -80,7 +86,7 @@ export function holdDebate(state, bids) {
   });
   const winner = ranked[0].player;
   if (winner.stats) winner.stats.debatesWon = (winner.stats.debatesWon || 0) + 1;
-  addLog(state, `🎤 ${winner.name} wins the debate with ${formatMoney(top)} of prep (+${DEBATE_WIN_APPROVAL} Approval).`, "state_win");
+  addLog(state, `🎤 ${winner.name} wins the debate with ${formatMoney(ranked[0].bid)} of prep (+${DEBATE_WIN_APPROVAL} Approval).`, "state_win");
   if (entries.at(-1).approvalChange) addLog(state, `🎤 ${ranked.at(-1).player.name} finishes last (${DEBATE_LAST_APPROVAL} Approval).`, "approval");
   return { number, topic, entries, winnerId: winner.id };
 }

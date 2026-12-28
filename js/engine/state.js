@@ -6,6 +6,7 @@ import { BOARD_TILES } from "../data/board.js";
 import { REGIONS, REGION_OF, getHomeStatePool } from "../data/regions.js";
 import { PERSONALITY_MAP } from "../data/personalities.js";
 import { assignPersonalities } from "./personality.js";
+import { isMateHome, mateEffect, newsEffect } from "./modifiers.js";
 import { CAREER_MAP, NETWORKING_INCOME } from "../data/careers.js";
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS, INSPIRE_CARD } from "../data/cards.js";
 
@@ -31,6 +32,8 @@ export const DEFAULT_OPTIONS = {
   debates: true,          // every 10 rounds, bid cash in secret for approval
   regionBonus: true,      // lead a region on Electoral Votes for extra lap income
   secretGoals: true,      // pick a hidden side mission that pays cash and approval
+  runningMates: true,     // everyone picks a running mate at the convention
+  mapNews: true,          // headlines change the rules in part of the country for a few rounds
   approvalPrices: true,   // approval changes what endorsements cost
   swingStates: true,      // split states go to whoever holds the most endorsements
   aiDifficulty: "competitive", // "casual" | "competitive" | "cutthroat"
@@ -117,8 +120,8 @@ export function createGameState(playerConfigs, rawOptions = {}) {
       pardonCards: 0,
       inspireCards: career.isInspire ? 1 : 0,
       vpId: null,
-      vpPromptShown: false,
       vpChosen: false,
+      ticket: null, // { id, homeState } once a running mate is picked
       vpDiscountBuild: false,
       hasMilitaryVP: false,
       bankrupt: false,
@@ -181,16 +184,6 @@ export function createGameState(playerConfigs, rawOptions = {}) {
     pendingEvent: null,
     winnerId: null,
     endReason: null, // "electoral" (hit the target) | "election_day" (time ran out)
-    availableVPs: [
-      "vp_senator",
-      "vp_representative",
-      "vp_tech_mogul",
-      "vp_public_organizer",
-      "vp_populist",
-      "vp_military_leader",
-      "vp_governor",
-      "vp_civil_rights",
-    ],
     decks: {
       leaks: shuffle((leaksPool.length ? leaksPool : LEAKS_DECK).map((c) => c.id)),
       october: shuffle((octPool.length ? octPool : OCTOBER_SURPRISES_DECK).map((c) => c.id)),
@@ -198,6 +191,9 @@ export function createGameState(playerConfigs, rawOptions = {}) {
     },
     pregameQueue: [],
     pendingDebate: null, // { number, topic } while a debate is waiting to be held
+    convention: null, // { order, choices } while running mates are being picked
+    conventionHeld: false,
+    news: { active: null, next: null, seen: [], flash: false }, // see news.js
     goalNews: [], // finished goals waiting to be announced
     logs: [],
     turnCount: 0,
@@ -382,7 +378,12 @@ export function getPropertyRent(state, propertyId) {
   if (slot.militaryBase) {
     rent = Math.round(rent * 1.1);
   }
-  return rent;
+  return Math.round(rent * newsEffect(state, prop.state, "fee", 1));
+}
+
+// What this player would owe for landing here. A running mate's home state never charges.
+export function getFeeFor(state, player, propertyId) {
+  return isMateHome(player, PROPERTY_MAP[propertyId].state) ? 0 : getPropertyRent(state, propertyId);
 }
 
 // What a player's approval is worth: endorsement prices and contest dice
@@ -395,8 +396,9 @@ export function getApprovalTier(approval) {
 }
 
 export function getPurchasePrice(state, player, propertyId) {
-  const { cost } = PROPERTY_MAP[propertyId];
-  return state.options?.approvalPrices ? Math.round(cost * getApprovalTier(player.approval).price) : cost;
+  const { cost, state: code } = PROPERTY_MAP[propertyId];
+  const approval = state.options?.approvalPrices ? getApprovalTier(player.approval).price : 1;
+  return Math.round(cost * approval * newsEffect(state, code, "price", 1));
 }
 
 // On the first lap from home, only endorsements in the home region can be bought
@@ -422,9 +424,9 @@ export function getBuildCost(state, playerId, propertyId, isHQ = false) {
   const player = getPlayerById(state, playerId);
   let cost = isHQ ? prop.hqCost : prop.centerCost;
   if (player?.vpDiscountBuild) {
-    cost = Math.round(cost * 0.8);
+    cost = Math.round(cost * 0.8); // only in saves from before conventions
   }
-  return cost;
+  return Math.round(cost * mateEffect(player, "build", 1));
 }
 
 export function getNetworkingIncome(player) {
@@ -510,11 +512,24 @@ export function getRegionStandings(state) {
 
 export function getRegionIncome(state, playerId) {
   if (!state.options?.regionBonus) return 0;
-  return getRegionStandings(state).filter((r) => r.leaderId === playerId).length * REGION_BONUS;
+  return getRegionStandings(state)
+    .filter((r) => r.leaderId === playerId)
+    .reduce((sum, r) => sum + getRegionBonus(state, r.id), 0);
+}
+
+// What leading a region pays right now
+export function getRegionBonus(state, regionId) {
+  return REGION_BONUS * newsEffect(state, REGIONS[regionId].states[0], "leadBonus", 1);
+}
+
+// Extra lap income from a headline that pays for states won
+export function getNewsIncome(state, playerId) {
+  if (!state.news?.active) return 0;
+  return calculatePlayerEV(state, playerId).statesWon.reduce((sum, code) => sum + newsEffect(state, code, "lapCash", 0), 0);
 }
 
 export function getLapIncome(state, player) {
-  return getNetworkingIncome(player) + getRegionIncome(state, player.id);
+  return getNetworkingIncome(player) + getRegionIncome(state, player.id) + getNewsIncome(state, player.id) + mateEffect(player, "lap", 0);
 }
 
 export function saveGameState(state) {

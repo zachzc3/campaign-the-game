@@ -1,5 +1,6 @@
 // Contesting a rival's endorsement: spend cash and approval, then settle it with a dice-off
 
+import { MATE_HOME_BONUS } from "../data/careers.js";
 import { PROPERTIES, PROPERTY_MAP } from "../data/properties.js";
 import {
   addLog,
@@ -11,6 +12,7 @@ import {
   recordEvSnapshot,
   getStateControl,
 } from "./state.js";
+import { getStoryIn, isMateHome, mateEffect, newsEffect } from "./modifiers.js";
 import { addGrudge, trait } from "./personality.js";
 import { announceStateWin, rollDice } from "./rules.js";
 
@@ -18,17 +20,25 @@ export const CONTEST_APPROVAL_COST = 2;
 export const CONTEST_SHIELD_ROUNDS = 3; // rounds an endorsement is safe after being contested
 const COST_MULTIPLIER = 2;
 
-export function getContestCost(propertyId) {
-  return Math.round((PROPERTY_MAP[propertyId].cost * COST_MULTIPLIER) / 5) * 5;
+export function getContestCost(state, attacker, propertyId) {
+  const { cost, state: code } = PROPERTY_MAP[propertyId];
+  const discount = newsEffect(state, code, "contestCost", 1) * mateEffect(attacker, "contestCost", 1);
+  return Math.round((cost * COST_MULTIPLIER * discount) / 5) * 5;
 }
 
-// Dice bonuses for both sides: approval helps each, and buildings and bases dig the defender in
+// Dice bonuses for both sides: approval, running mates and the news can help either, and buildings and bases dig the defender in
 export function getContestBonuses(state, attacker, propertyId) {
   const slot = state.ownership[propertyId];
   const owner = getPlayerById(state, slot.ownerId);
+  const code = PROPERTY_MAP[propertyId].state;
+  const shared = (player, side) =>
+    getApprovalTier(player.approval).contest +
+    mateEffect(player, side, 0) +
+    (isMateHome(player, code) ? MATE_HOME_BONUS : 0) +
+    newsEffect(state, code, side, 0);
   return {
-    attack: getApprovalTier(attacker.approval).contest,
-    defense: getApprovalTier(owner.approval).contest + (slot.hasHQ ? 5 : slot.centers) + (slot.militaryBase ? 1 : 0),
+    attack: shared(attacker, "attack"),
+    defense: shared(owner, "defense") + (slot.hasHQ ? 5 : slot.centers) + (slot.militaryBase ? 1 : 0),
   };
 }
 
@@ -75,7 +85,11 @@ export function canContest(state, player, propertyId) {
   if (slot.contestedRound && state.round - slot.contestedRound < CONTEST_SHIELD_ROUNDS) {
     return { ok: false, reason: `Safe until round ${slot.contestedRound + CONTEST_SHIELD_ROUNDS}` };
   }
-  const cost = getContestCost(propertyId);
+  const { state: code } = PROPERTY_MAP[propertyId];
+  if (newsEffect(state, code, "frozen", false)) {
+    return { ok: false, reason: `${getStoryIn(state, code).icon} Closed through round ${state.news.active.until}` };
+  }
+  const cost = getContestCost(state, player, propertyId);
   if (player.cash < cost) return { ok: false, reason: `Need ${formatMoney(cost)}` };
   return { ok: true, cost };
 }

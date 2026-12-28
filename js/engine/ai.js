@@ -2,12 +2,14 @@
 
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
 import { NETWORKING_UPGRADE_COST } from "../data/careers.js";
-import { REGION_BONUS, calculatePlayerEV, getCurrentPlayer, getPlayerById, getPlayerProperties, getPropertyRent, getPurchasePrice, getApprovalTier, getRegionStandings, getRoundsLeft, getStateControl, isOpenTo, ownsFullSet, previewStateControl } from "./state.js";
+import { REGION_BONUS, calculatePlayerEV, getCurrentPlayer, getPlayerById, getPlayerProperties, getFeeFor, getPurchasePrice, getApprovalTier, getRegionStandings, getRoundsLeft, getStateControl, isOpenTo, ownsFullSet, previewStateControl } from "./state.js";
 import { BOARD_TILES } from "../data/board.js";
 import { REGION_OF } from "../data/regions.js";
 import { STATES } from "../data/states.js";
 import { getRouteOptions, landingOnRoute } from "./routes.js";
 import { canContest, getContestBlock, getContestCost, getContestOdds, getContestTargets, previewContest } from "./contest.js";
+import { NEWS_MAP } from "../data/news.js";
+import { mateEffect } from "./modifiers.js";
 import { goalPull, goalTrait } from "./goals.js";
 import { getAppetite, getGrudge, trait } from "./personality.js";
 import { buildStructure, canBuildOnProperty, executeTrade, mortgageProperty, sellStructure, upgradeNetworking, useInspireCard } from "./rules.js";
@@ -180,7 +182,7 @@ function spaceValue(state, player, index) {
   if (tile.type !== "property") return tile.corner === "donor" ? state.donorBallPot : 0;
   const slot = state.ownership[tile.propertyId];
   if (slot.ownerId === player.id) return ownsFullSet(state, player.id, PROPERTY_MAP[tile.propertyId].setId) ? 40 : 0;
-  if (slot.ownerId) return -getPropertyRent(state, tile.propertyId);
+  if (slot.ownerId) return -getFeeFor(state, player, tile.propertyId);
   if (!isOpenTo(state, player, tile.propertyId) || player.cash < getPurchasePrice(state, player, tile.propertyId)) return 0;
   const { ev, propsRequired } = STATES[PROPERTY_MAP[tile.propertyId].state];
   return (ev / propsRequired) * 12 * appetite(state, player, tile.propertyId) + (leadsRegionWith(state, player, tile.propertyId) ? REGION_BONUS : 0);
@@ -200,21 +202,32 @@ export function aiChooseRoute(state, player, fork, steps) {
   return scored.sort((a, b) => b.score - a.score)[0].id;
 }
 
-export function aiChooseVP(state) {
-  const priority = [
-    "vp_tech_mogul",
-    "vp_senator",
-    "vp_public_organizer",
-    "vp_governor",
-    "vp_civil_rights",
-    "vp_military_leader",
-    "vp_populist",
-    "vp_representative",
-  ];
-  for (const id of priority) {
-    if (state.availableVPs.includes(id)) return id;
-  }
-  return state.availableVPs[0] || null;
+// Which running mate suits this bot: what the perk is worth to it, plus how much the mate's home state matters
+export function aiChooseMate(state, player) {
+  const ownsSets = getPlayerProperties(state, player.id).some((p) => ownsFullSet(state, player.id, p.setId));
+  const fights = state.options.contests ? trait(player, "contestChance") * goalTrait(player, "contestChance") : 0;
+  const debates = state.options.debates ? trait(player, "debate") * goalTrait(player, "debate") : 0;
+  const nextTier = getApprovalTier(player.approval + 5).contest > getApprovalTier(player.approval).contest;
+  const worth = {
+    vp_senator: player.cash < 300 ? 130 : 90,
+    vp_representative: 40 + 50 * fights,
+    vp_tech_mogul: 110,
+    vp_public_organizer: 95,
+    vp_populist: 25 + 60 * debates,
+    vp_military_leader: 95,
+    vp_governor: (ownsSets ? 100 : 40) / trait(player, "build"),
+    vp_civil_rights: nextTier ? 110 : 80,
+  };
+  const homeValue = ({ homeState }) => {
+    const control = getStateControl(state, homeState);
+    if (!control) return 0;
+    return STATES[homeState].ev * (control === player.id ? 2 : 1 + 2 * Math.min(1.5, fights));
+  };
+  const score = (choice) => worth[choice.id] + homeValue(choice) + Math.random() * 30;
+  return state.convention.choices
+    .filter((c) => !c.takenBy)
+    .map((c) => ({ id: c.id, score: score(c) }))
+    .sort((a, b) => b.score - a.score)[0].id;
 }
 
 // Would these properties changing hands give buyerId enough EV to win on the spot?
@@ -268,20 +281,27 @@ export function aiChooseContest(state, player) {
   const prof = botProfile(state, player);
   const lastPush = getRoundsLeft(state) <= 5;
   const angriest = Math.max(0, ...state.players.map((p) => getGrudge(player, p.id)));
-  if (!lastPush && (player.approval <= -9 || Math.random() > prof.contestChance + angriest * 0.05)) return null;
+  // Cheap contests are worth looking at more often
+  const onSale = mateEffect(player, "contestCost", 1) < 1 || (state.news?.active && NEWS_MAP[state.news.active.id].effect.contestCost < 1);
+  if (!lastPush && (player.approval <= -9 || Math.random() > prof.contestChance * (onSale ? 1.4 : 1) + angriest * 0.05)) return null;
+  // Hold off where a headline is about to make contests cheaper or easier (casual bots don't plan ahead)
+  const next = state.options?.aiDifficulty !== "casual" ? state.news?.next : null;
+  const worthWaiting = next && (NEWS_MAP[next.id].effect.contestCost < 1 || NEWS_MAP[next.id].effect.attack > 0) ? next.states : [];
 
   const evs = state.players.filter((p) => p.id !== player.id).map((p) => ({ id: p.id, ev: calculatePlayerEV(state, p.id).ev }));
   const topRival = evs.sort((a, b) => b.ev - a.ev)[0];
   const reserve = lastPush ? 0 : (prof.buffer + 150) * trait(player, "contestReserve"); // keep enough to buy open endorsements
   let best = null;
   for (const prop of getContestTargets(state, player)) {
-    if (!canContest(state, player, prop.id).ok || player.cash - getContestCost(prop.id) < reserve) continue;
+    if (worthWaiting.includes(prop.state)) continue;
+    const cost = getContestCost(state, player, prop.id);
+    if (!canContest(state, player, prop.id).ok || player.cash - cost < reserve) continue;
     const odds = getContestOdds(state, player, prop.id);
     if (odds < prof.minOdds) continue;
     const change = previewContest(state, player, prop.id);
     const value = change[player.id] - Math.min(0, change[topRival.id]) * 0.6;
     const grudge = getGrudge(player, state.ownership[prop.id].ownerId);
-    const score = odds * value * appetite(state, player, prop.id) * (1 + 0.3 * grudge);
+    const score = odds * value * appetite(state, player, prop.id) * (1 + 0.3 * grudge) * Math.sqrt((prop.cost * 2) / cost);
     if (value > 0 && (!best || score > best.score)) best = { id: prop.id, score };
   }
   return best?.id || null;

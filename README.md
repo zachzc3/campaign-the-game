@@ -20,7 +20,8 @@ If nobody gets there, **Election Day** ends the race after a set number of round
 - **Contests**: spend cash and approval on a dice-off to take a rival's endorsement
 - **Swing states**: once every endorsement in a state is claimed, whoever holds the most wins it, with the governor breaking ties
 - **8 Career Paths**: Senator, House Representative, Tech Mogul, Public Organizer, Populist, Military Leader, Governor, and Civil Rights Leader
-- **8 Vice Presidents** unlockable after completing 4 full laps
+- **Running mates**: a round 16 convention where whoever is behind picks first from 8 mates, each with a perk, a drawback and a home state
+- **Breaking news**: headlines change the rules in part of the map for 5 rounds, with a one-round warning
 - **Networking Levels (0–3)** paying \$65M / \$100M / \$135M / \$170M per FEC Quarter lap
 - **Public Approval system** that changes endorsement prices, contest rolls, and odds on **Leaks** and **October Surprises**
 - **20 Special Ability cards**, including **Protest**, **Military Bases (+10% rent)**, and **Presidential Pardons**

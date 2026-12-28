@@ -1,5 +1,4 @@
-// 8 Career Paths & 8 Vice Presidents from Rules.docx
-// Unfinished VP abilities (7 beyond Senator's $100M donation) are thoughtfully balanced to match the rules.
+// 8 career paths and 8 running mates
 
 export const CAREERS = [
   {
@@ -135,59 +134,99 @@ export const CAREERS = [
 
 export const CAREER_MAP = Object.fromEntries(CAREERS.map((c) => [c.id, c]));
 
-export const VICE_PRESIDENTS = [
+// Running mates, picked at the convention. Each draws a home state when the convention opens.
+// `now` applies once. `lasting` changes the rules for the rest of the game:
+// contestCost and build multiply, attack and defense add to contest rolls,
+// debate adds to what a bid counts for ($M), and lap adds to lap income ($M).
+export const RUNNING_MATES = [
   {
     id: "vp_senator",
-    name: "Senator VP",
     icon: "🏛️",
-    summary: "Donates $100M immediately to your campaign.",
+    name: "Ada Whitlock",
+    role: "Senator",
+    perk: "Brings $250M from old donors.",
+    drawback: "Old votes come back up: -2 Approval.",
+    now: { cash: 250, approval: -2 },
+    lasting: {},
   },
   {
     id: "vp_representative",
-    name: "House Rep VP",
     icon: "📜",
-    summary: "Grants +2 Trade Permits and +$40M war chest.",
+    name: "Gus Tillery",
+    role: "House Rep",
+    perk: "Your contests cost 30% less, and you get 2 Trade Permits.",
+    drawback: "Plays dirty: -1 Approval.",
+    now: { tradePermits: 2, approval: -1 },
+    lasting: { contestCost: 0.7 },
   },
   {
     id: "vp_tech_mogul",
-    name: "Tech Mogul VP",
     icon: "💻",
-    summary: "Upgrades your Networking by +1 level for free (max Level 3).",
+    name: "Priya Nolan",
+    role: "Tech Mogul",
+    perk: "Raises your Networking by 1 level (or pays $150M if it's maxed).",
+    drawback: "Stiff on stage: your debate bids count for $25M less.",
+    now: { upgradeNetworkingFree: true },
+    lasting: { debate: -25 },
   },
   {
     id: "vp_public_organizer",
-    name: "Public Organizer VP",
     icon: "📢",
-    summary: "Grants a Protest card to block one rent or bad event.",
+    name: "Rosa Quintero",
+    role: "Organizer",
+    perk: "Brings 2 Protest cards.",
+    drawback: "Scares off big donors: $20M less each lap.",
+    now: { protestCards: 2 },
+    lasting: { lap: -20 },
   },
   {
     id: "vp_populist",
-    name: "Populist VP",
     icon: "🔥",
-    summary: "Draws 2 Special Ability cards immediately.",
+    name: "Hank Dupree",
+    role: "Populist",
+    perk: "Fires up crowds: your debate bids count for $50M more, and you draw a Special Ability card.",
+    drawback: "Travels in style: pay $100M now.",
+    now: { cashToPot: 100, drawSpecial: 1 },
+    lasting: { debate: 50 },
   },
   {
     id: "vp_military_leader",
-    name: "Military Leader VP",
     icon: "🎖️",
-    summary: "Grants 2 Military Bases you can place on properties (+10% rent each).",
+    name: "Iris Stone",
+    role: "General",
+    perk: "+1 whenever you defend in a contest, and you get 2 Military Bases.",
+    drawback: "Hates spending: building costs 20% more.",
+    givesBases: true,
+    now: { militaryBases: 2 },
+    lasting: { defense: 1, build: 1.2 },
   },
   {
     id: "vp_governor",
-    name: "Governor VP",
     icon: "🏡",
-    summary: "20% discount when building Campaign Centers & HQs for the rest of the game.",
+    name: "Cal Brewster",
+    role: "Governor",
+    perk: "Building costs 40% less, and you get $75M.",
+    drawback: "Known for bad jokes: -2 Approval.",
+    now: { cash: 75, approval: -2 },
+    lasting: { build: 0.6 },
   },
   {
     id: "vp_civil_rights",
-    name: "Civil Rights VP",
     icon: "✊",
-    summary: "+6 Public Approval immediately and +$50M grassroots donation.",
+    name: "Naomi Price",
+    role: "Civil Rights Leader",
+    perk: "Loved everywhere: +5 Approval.",
+    drawback: "Won't fight dirty: -1 when you attack in a contest.",
+    now: { approval: 5 },
+    lasting: { attack: -1 },
   },
 ];
 
+export const MATE_MAP = Object.fromEntries(RUNNING_MATES.map((m) => [m.id, m]));
+
+export const MATE_HOME_BONUS = 2; // contest rolls in a running mate's home state
+
 export const NETWORKING_INCOME = [65, 100, 135, 170]; // $M per FEC quarter lap
-export const VP_UNLOCK_LAPS = 4;
 export const NETWORKING_UPGRADE_COST = {
   0: 250,  // 0 -> 1
   1: 500,  // 1 -> 2
