@@ -1,5 +1,7 @@
 // Debates: every 10 rounds the candidates secretly bid cash on prep, then reveal together
 
+import { trait } from "./personality.js";
+import { goalTrait } from "./goals.js";
 import { addLog, calculatePlayerEV, formatMoney, getApprovalTier, getRoundsLeft } from "./state.js";
 
 export const DEBATE_EVERY = 10;
@@ -44,7 +46,7 @@ const BOT_BID_SHARE = { casual: 0.2, competitive: 0.35, cutthroat: 0.45 };
 // Bots bid a slice of their cash, and push harder when a win would lift them a tier
 export function aiDebateBid(state, player) {
   const nearTier = getApprovalTier(player.approval + DEBATE_WIN_APPROVAL).price < getApprovalTier(player.approval).price;
-  const share = (BOT_BID_SHARE[state.options?.aiDifficulty] ?? 0.35) * (0.4 + Math.random() * 1.2) * (nearTier ? 1.3 : 1);
+  const share = (BOT_BID_SHARE[state.options?.aiDifficulty] ?? 0.35) * (0.4 + Math.random() * 1.2) * (nearTier ? 1.3 : 1) * trait(player, "debate") * goalTrait(player, "debate");
   return Math.min(Math.round((player.cash * share) / DEBATE_STEP) * DEBATE_STEP, getMaxDebateBid(player));
 }
 
@@ -77,6 +79,7 @@ export function holdDebate(state, bids) {
     player.approval += entries[i].approvalChange;
   });
   const winner = ranked[0].player;
+  if (winner.stats) winner.stats.debatesWon = (winner.stats.debatesWon || 0) + 1;
   addLog(state, `🎤 ${winner.name} wins the debate with ${formatMoney(top)} of prep (+${DEBATE_WIN_APPROVAL} Approval).`, "state_win");
   if (entries.at(-1).approvalChange) addLog(state, `🎤 ${ranked.at(-1).player.name} finishes last (${DEBATE_LAST_APPROVAL} Approval).`, "approval");
   return { number, topic, entries, winnerId: winner.id };

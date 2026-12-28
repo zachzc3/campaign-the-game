@@ -4,10 +4,13 @@ import { BOARD_TILES } from "./data/board.js";
 import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS } from "./data/properties.js";
 import { REGIONS, REGION_OF } from "./data/regions.js";
 import { STATES } from "./data/states.js";
+import { GOALS, GOAL_APPROVAL, GOAL_MAP, GOAL_SWAP_COST } from "./data/goals.js";
+import { PERSONALITIES } from "./data/personalities.js";
 import { VICE_PRESIDENTS, NETWORKING_INCOME, VP_UNLOCK_LAPS } from "./data/careers.js";
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS } from "./data/cards.js";
 import {
   DEFAULT_OPTIONS,
+  BLITZ_TARGET,
   REGION_BONUS,
   addLog,
   clearSavedGame,
@@ -54,6 +57,8 @@ import {
 import { BID_STEP, finishBotBidding, getOpeningPrice, raiseByBot } from "./engine/auction.js";
 import { contestProperty } from "./engine/contest.js";
 import { aiDebateBid, holdDebate } from "./engine/debate.js";
+import { aiChooseGoal, chooseGoal, dealGoals, getGoal, swapGoal } from "./engine/goals.js";
+import { getLine, getPersonality } from "./engine/personality.js";
 import { forkAhead, getRouteOptions } from "./engine/routes.js";
 import {
   aiChooseContest,
@@ -80,9 +85,13 @@ import {
   renderDebateResult,
   renderDeedCard,
   renderGameShell,
+  renderGoalChoices,
+  renderGoalDone,
   renderHomeBody,
   renderMyPropertiesBody,
+  renderQuote,
   renderRegionBody,
+  renderRivalsBody,
   renderRouteBody,
   renderSetupScreen,
   renderStateInspector,
@@ -95,30 +104,31 @@ const appEl = document.getElementById("app");
 const modalRoot = document.getElementById("modal-root");
 const toastContainer = document.getElementById("toast-container");
 
-let setupPlayers = [
-  { name: "You", isAI: false, careerId: "senator" },
-  { name: "Gov. Sterling", isAI: true, careerId: "tech_mogul" },
-  { name: "Gen. Vance", isAI: true, careerId: "military_leader" },
-];
+// Bots left unnamed take their personality's name when the race begins
+const newBot = (careerId) => ({ name: "", isAI: true, careerId, personalityId: "random" });
+
+let setupPlayers = [{ name: "You", isAI: false, careerId: "senator" }, newBot("tech_mogul"), newBot("military_leader")];
 
 let setupOptions = { ...DEFAULT_OPTIONS, disabledCards: [] };
 
 let gameState = null;
 let aiBusy = false;
+let lastQuipTurn = 0;
 let uiState = { sidebarTab: "wire", diceRolling: false, hoppingPlayerId: null, moving: false };
 
 function init() {
   renderSetup();
 }
 
-function showToast(msg, isStateWin = false) {
+// style: true or "state-win" for big news, "quip" for a bot talking
+function showToast(msg, style = "") {
   if (!toastContainer) return;
   const el = document.createElement("div");
-  el.className = `toast ${isStateWin ? "state-win" : ""}`;
+  el.className = `toast ${style === true ? "state-win" : style || ""}`;
   el.textContent = msg;
   toastContainer.appendChild(el);
   while (toastContainer.children.length > 3) toastContainer.firstChild.remove(); // keep the map visible
-  setTimeout(() => el.remove(), isStateWin ? 3800 : 2800);
+  setTimeout(() => el.remove(), style ? 3800 : 2800);
 }
 
 function persist() {
@@ -143,9 +153,11 @@ function renderSetup() {
     const saved = loadGameState();
     if (saved) {
       gameState = saved;
+      lastQuipTurn = -9;
       renderGame();
       showToast("Campaign resumed!");
-      startNextTurn();
+      if (gameState.phase === "pregame") meetRivals(processPregameQueue);
+      else startNextTurn();
     }
   });
   document.getElementById("btn-clear-save")?.addEventListener("click", () => {
@@ -156,13 +168,8 @@ function renderSetup() {
   appEl.querySelectorAll("[data-player-count]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const n = Number(btn.dataset.playerCount);
-      const defaults = [
-        { name: "You", isAI: false, careerId: "senator" },
-        { name: "Gov. Sterling", isAI: true, careerId: "tech_mogul" },
-        { name: "Gen. Vance", isAI: true, careerId: "military_leader" },
-        { name: "Mayor Rivera", isAI: true, careerId: "public_organizer" },
-      ];
-      while (setupPlayers.length < n) setupPlayers.push(defaults[setupPlayers.length]);
+      const botCareers = ["senator", "tech_mogul", "military_leader", "public_organizer"];
+      while (setupPlayers.length < n) setupPlayers.push(newBot(botCareers[setupPlayers.length]));
       if (setupPlayers.length > n) setupPlayers.length = n;
       renderSetup();
     });
@@ -175,7 +182,16 @@ function renderSetup() {
   });
   appEl.querySelectorAll("[data-setup-type]").forEach((sel) => {
     sel.addEventListener("change", () => {
-      setupPlayers[Number(sel.dataset.setupType)].isAI = sel.value === "ai";
+      const p = setupPlayers[Number(sel.dataset.setupType)];
+      p.isAI = sel.value === "ai";
+      if (p.isAI) p.personalityId ||= "random";
+      renderSetup();
+    });
+  });
+  appEl.querySelectorAll("[data-setup-personality]").forEach((sel) => {
+    sel.addEventListener("change", () => {
+      setupPlayers[Number(sel.dataset.setupPersonality)].personalityId = sel.value;
+      renderSetup();
     });
   });
   appEl.querySelectorAll("[data-setup-career]").forEach((sel) => {
@@ -187,7 +203,7 @@ function renderSetup() {
 
   document.getElementById("opt-mode")?.addEventListener("change", (e) => {
     setupOptions.mode = e.target.value;
-    setupOptions.targetEV = e.target.value === "blitz" ? 150 : 270;
+    setupOptions.targetEV = e.target.value === "blitz" ? BLITZ_TARGET : 270;
     setupOptions.startingPropsPerPlayer = e.target.value === "blitz" ? 3 : 0;
     setupOptions.electionRound = e.target.value === "blitz" ? 45 : 60;
     renderSetup();
@@ -213,6 +229,9 @@ function renderSetup() {
   document.getElementById("opt-regions")?.addEventListener("change", (e) => {
     setupOptions.regionBonus = e.target.value === "on";
   });
+  document.getElementById("opt-goals")?.addEventListener("change", (e) => {
+    setupOptions.secretGoals = e.target.value === "on";
+  });
   document.getElementById("opt-swing")?.addEventListener("change", (e) => {
     setupOptions.swingStates = e.target.value === "on";
   });
@@ -227,10 +246,39 @@ function renderSetup() {
 
 function startGame() {
   clearSavedGame();
+  lastQuipTurn = -9;
   gameState = createGameState(setupPlayers, setupOptions);
   persist();
   renderGame();
-  processPregameQueue();
+  window.scrollTo(0, 0);
+  meetRivals(processPregameQueue);
+}
+
+// Introduce the bots, unless nobody is there to meet them
+function meetRivals(onDone) {
+  const rivals = gameState.players.filter((p) => getPersonality(p));
+  if (!rivals.length || rivals.length === gameState.players.length) return onDone();
+  showModal({
+    title: rivals.length > 1 ? "Meet Your Rivals" : "Meet Your Rival",
+    body: renderRivalsBody(rivals),
+    wide: true,
+    dismissible: false,
+    buttons: [{ label: "Bring It On →", cls: "btn-primary", onClick: onDone }],
+  });
+}
+
+// A bot speaks up. Lines are spaced out so they don't drown the news.
+function say(player, event, vars) {
+  const line = getLine(player, event, vars);
+  if (!line || gameState.turnCount - lastQuipTurn < 2) return;
+  lastQuipTurn = gameState.turnCount;
+  showToast(`${getPersonality(player).icon} ${player.name}: “${line}”`, "quip");
+}
+
+// For replies to something the player just did
+function sayNow(player, event) {
+  lastQuipTurn = -9;
+  say(player, event);
 }
 
 function renderGame() {
@@ -296,7 +344,7 @@ function renderGame() {
     const p = getCurrentPlayer(gameState);
     if (useInspireCard(gameState, p.id).ok) {
       playStateWin();
-      showToast("✊ Inspire! +4 Approval & +$75M!");
+      showToast("✊ Inspire! +3 Approval & +$50M!");
       persist();
       renderGame();
     }
@@ -307,6 +355,14 @@ function renderGame() {
       persist();
       renderGame();
     });
+  });
+  document.getElementById("btn-swap-goal")?.addEventListener("click", () => {
+    const p = getCurrentPlayer(gameState);
+    if (!swapGoal(gameState, p).ok) return;
+    playCash();
+    persist();
+    renderGame();
+    openGoalChoice(p, renderGame);
   });
   document.getElementById("btn-show-victory")?.addEventListener("click", openVictoryModal);
   document.getElementById("btn-replay-night")?.addEventListener("click", openElectionNight);
@@ -536,6 +592,13 @@ function processPregameQueue() {
     return processPregameQueue();
   }
 
+  if (item.type === "choose_goal") {
+    const offers = dealGoals(gameState, player);
+    if (player.isAI) aiChooseGoal(gameState, player);
+    if (player.isAI || !offers.length) return processPregameQueue();
+    return passDevice(player, "🤫 Secret Goals", () => openGoalChoice(player, processPregameQueue));
+  }
+
   if (item.type === "home_offers") {
     const offers = drawStartingOffers(gameState, item.count);
     if (player.isAI) {
@@ -723,8 +786,10 @@ function settleAuction(propertyId, price, leaderId) {
   if (res.gainedEV > 0) {
     playStateWin();
     showToast(`⭐ ${winner.name} won ${STATES[prop.state].name} at auction!`, true);
+    say(winner, "stateWin", { state: STATES[prop.state].name });
   } else {
     playCash();
+    say(winner, "auctionWin");
   }
   return `🔨 ${winner.name} won ${prop.shortName} at auction for ${formatMoney(price)}`;
 }
@@ -1189,13 +1254,70 @@ function finishTurn() {
   startNextTurn();
 }
 
-// A debate, when one is due, comes before the round's first turn
+// Finished goals come first, then a debate if one is due, then the next turn
 function startNextTurn() {
-  if (!gameState.pendingDebate) return maybeRunAITurn();
-  openDebate(() => {
-    persist();
-    renderGame();
-    maybeRunAITurn();
+  announceGoals(() => {
+    if (!gameState.pendingDebate) return maybeRunAITurn();
+    openDebate(() => {
+      persist();
+      renderGame();
+      maybeRunAITurn();
+    });
+  });
+}
+
+// ==================== SECRET GOALS ====================
+// Bots get a pop-up message. Humans see their reward and then pick a new goal.
+function announceGoals(onDone) {
+  const news = gameState.goalNews?.shift();
+  if (news) {
+    const player = getPlayerById(gameState, news.playerId);
+    if (player.isAI) {
+      showToast(`🎯 ${player.name} finished a secret goal: ${GOAL_MAP[news.goalId].name}`, true);
+      say(player, "goalDone");
+      return announceGoals(onDone);
+    }
+    playStateWin();
+    return showModal({
+      title: `🎯 ${escapeHtml(player.name)}: Goal Complete!`,
+      body: renderGoalDone(news.goalId),
+      dismissible: false,
+      buttons: [{ label: "Continue", cls: "btn-primary", onClick: () => announceGoals(onDone) }],
+    });
+  }
+  const waiting = gameState.players.find((p) => !p.isAI && !getGoal(p) && p.goalOffers?.length);
+  if (waiting) return passDevice(waiting, "🤫 A New Secret Goal", () => openGoalChoice(waiting, () => announceGoals(onDone)));
+  persist();
+  onDone();
+}
+
+function openGoalChoice(player, onDone) {
+  showModal({
+    title: `🤫 ${escapeHtml(player.name)}: Pick a Secret Goal`,
+    body: renderGoalChoices(player),
+    dismissible: false,
+    onMount: (el) => {
+      el.querySelectorAll("[data-goal]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          chooseGoal(gameState, player, btn.dataset.goal);
+          closeModal();
+          if (gameState.phase !== "pregame") persist(); // before turn 1, a reload replays the setup steps
+          renderGame();
+          onDone();
+        });
+      });
+    },
+  });
+}
+
+// Before showing something private, hand the device over. Skipped when only one human is playing.
+function passDevice(player, title, onReady) {
+  if (gameState.players.filter((p) => !p.isAI).length === 1) return onReady();
+  showModal({
+    title,
+    body: `<p style="font-size:15px;text-align:center">Pass the device to <strong>${escapeHtml(player.name)}</strong>. No peeking!</p>`,
+    dismissible: false,
+    buttons: [{ label: `I'm ${escapeHtml(player.name)}`, cls: "btn-navy", onClick: onReady }],
   });
 }
 
@@ -1216,7 +1338,7 @@ function openDebate(onDone) {
     playGavel();
     showModal({
       title: `🎤 Debate ${result.number}: The Reveal`,
-      body: renderDebateResult(gameState, result),
+      body: renderDebateResult(gameState, result) + debateQuote(result),
       dismissible: false,
       buttons: [{ label: "Continue", cls: "btn-primary", onClick: onDone }],
     });
@@ -1240,16 +1362,18 @@ function openDebate(onDone) {
         },
       });
     };
-    if (humans.length === 1) return ask();
-    // Bids are secret, so hand the device over first
-    showModal({
-      title: "🎤 Debate Night",
-      body: `<p style="font-size:15px;text-align:center">Pass the device to <strong>${escapeHtml(player.name)}</strong>. No peeking!</p>`,
-      dismissible: false,
-      buttons: [{ label: `I'm ${escapeHtml(player.name)}`, cls: "btn-navy", onClick: ask }],
-    });
+    passDevice(player, "🎤 Debate Night", ask); // bids are secret
   };
   askBid(0);
+}
+
+// The winner gloats if it's a bot. Otherwise a bot that came last makes excuses.
+function debateQuote(result) {
+  const winner = result.winnerId && getPlayerById(gameState, result.winnerId);
+  const last = result.entries.at(-1);
+  const loser = last.approvalChange < 0 && getPlayerById(gameState, last.playerId);
+  if (winner && getPersonality(winner)) return renderQuote(winner, getLine(winner, "debateWin"));
+  return loser ? renderQuote(loser, getLine(loser, "debateLast")) : "";
 }
 
 // Claiming a state's last endorsement can swing it to a rival, so say so
@@ -1357,6 +1481,7 @@ function runOneAIRoll(player) {
       recap = `${player.name} bought ${landing.prop.shortName} (${formatMoney(getPurchasePrice(gameState, player, landing.propertyId))})`;
       toastRivalWin(res, landing.prop);
       if (res.gainedEV > 0) showToast(`⭐ ${player.name} captured ${STATES[landing.prop.state].name} (+${STATES[landing.prop.state].ev} EV)!`, true);
+      if (res.gainedEV > 0) say(player, "stateWin", { state: STATES[landing.prop.state].name });
     } else if (gameState.options?.auctions) {
       return auctionAfterBotPass(player, landing.propertyId, (summary) => finishBotRoll(player, isDoubles, summary));
     }
@@ -1487,6 +1612,7 @@ function finishBotRoll(player, isDoubles, recap) {
   }
   const contested = PROPERTY_MAP[contestId].shortName;
   showToast(result.won ? `⚔️ ${player.name} takes ${contested} from ${defender.name}!` : `⚔️ ${defender.name} holds ${contested} against ${player.name}`, result.won);
+  say(result.won ? defender : player, result.won ? "robbed" : "contestLoss", { rival: result.won ? player.name : defender.name });
   finishAIMove();
 }
 
@@ -1520,10 +1646,18 @@ function presentContestResult(result, onDone) {
   else playGavel();
   showModal({
     title: `⚔️ The Fight for ${PROPERTY_MAP[result.propertyId].name}`,
-    body: renderContestResult(gameState, result),
+    body: renderContestResult(gameState, result) + contestQuote(result),
     dismissible: false,
     buttons: [{ label: "Continue", cls: "btn-primary", onClick: onDone }],
   });
+}
+
+// Whichever bot was in the fight has something to say. If both were, the defender does.
+function contestQuote({ won, attackerId, defenderId }) {
+  const attacker = getPlayerById(gameState, attackerId);
+  const defender = getPlayerById(gameState, defenderId);
+  if (getPersonality(defender)) return renderQuote(defender, getLine(defender, won ? "robbed" : "defended", { rival: attacker.name }));
+  return renderQuote(attacker, getLine(attacker, won ? "contestWin" : "contestLoss", { rival: defender.name }));
 }
 
 function presentIncomingTradeModal(offer, onDone) {
@@ -1533,6 +1667,7 @@ function presentIncomingTradeModal(offer, onDone) {
     title: `🤝 Trade Offer from ${from.name}`,
     body: `
       <p style="margin-top:0"><strong>${escapeHtml(from.name)}</strong> wants to buy <strong>${prop.name}</strong> from you for <strong>${formatMoney(offer.cashDelta)}</strong> (face value: ${formatMoney(prop.cost)}).</p>
+      ${renderQuote(from, getLine(from, "tradeOffer"))}
       ${renderDeedCard(gameState, prop.id)}
       <p style="font-size:12px;color:var(--muted)">Both candidates spend 1 Trade Permit if accepted.</p>
     `,
@@ -1692,8 +1827,7 @@ function openTradeModal() {
       {
         label: "Send Proposal",
         cls: "btn-primary",
-        onClick: () => {
-          const el = modalRoot;
+        onClick: (el) => {
           const target = getPlayerById(gameState, targetId);
           const giveProps = [...el.querySelectorAll("[data-give]:checked")].map((x) => x.dataset.give);
           const recvProps = [...el.querySelectorAll("[data-recv]:checked")].map((x) => x.dataset.recv);
@@ -1701,22 +1835,22 @@ function openTradeModal() {
           const cashRecv = Number(el.querySelector("#trade-cash-recv")?.value || 0);
           const cashDelta = cashGive - cashRecv;
 
+          if (!giveProps.length && !recvProps.length) return showToast("Pick at least one endorsement to trade.");
           if (giveProps.length + recvProps.length > 5) return alert("Rule violation: max 5 total properties in one trade.");
           if (Math.abs(cashDelta) > 1000) return alert("Rule violation: cash cannot exceed $1B.");
 
           if (target.isAI) {
             if (aiEvaluateTrade(gameState, target, giveProps, recvProps, cashDelta)) {
               const res = executeTrade(gameState, from.id, target.id, giveProps, recvProps, cashDelta);
-              if (res.ok) { playCash(); showToast(`🤝 ${target.name} accepted your trade!`); }
+              if (res.ok) { playCash(); showToast(`🤝 ${target.name} accepted your trade!`); sayNow(target, "tradeYes"); }
               else alert(res.error);
             } else {
               addLog(gameState, `🤝 ${target.name} declines ${from.name}'s trade proposal.`, "trade");
               showToast(`${target.name} declined your offer.`);
+              sayNow(target, "tradeNo");
             }
           } else {
-            const res = executeTrade(gameState, from.id, target.id, giveProps, recvProps, cashDelta);
-            if (!res.ok) alert(res.error);
-            else playCash();
+            return askHumanTrade(from, target, giveProps, recvProps, cashDelta);
           }
           persist();
           renderGame();
@@ -1734,6 +1868,44 @@ function openTradeModal() {
       };
       bindPartner();
     },
+  });
+}
+
+// Another human has to agree before anything changes hands
+function askHumanTrade(from, target, giveProps, recvProps, cashDelta) {
+  const list = (ids, cash) => [...ids.map((id) => PROPERTY_MAP[id].name), ...(cash > 0 ? [formatMoney(cash)] : [])].join(", ") || "Nothing";
+  const finish = () => {
+    persist();
+    renderGame();
+    if (gameState.phase === "ended") openElectionNight();
+  };
+  showModal({
+    title: `🤝 ${escapeHtml(target.name)}: Trade Offer`,
+    body: `
+      <p style="margin-top:0">${escapeHtml(from.name)} is offering you a trade. You each spend 1 Trade Permit if you accept.</p>
+      <div class="region-row"><b>You get</b><span>${list(giveProps, cashDelta)}</span></div>
+      <div class="region-row"><b>You give</b><span>${list(recvProps, -cashDelta)}</span></div>`,
+    dismissible: false,
+    buttons: [
+      {
+        label: "Decline",
+        cls: "btn-ghost",
+        onClick: () => {
+          addLog(gameState, `🤝 ${target.name} declines ${from.name}'s trade proposal.`, "trade");
+          finish();
+        },
+      },
+      {
+        label: "Accept Trade",
+        cls: "btn-emerald",
+        onClick: () => {
+          const res = executeTrade(gameState, from.id, target.id, giveProps, recvProps, cashDelta);
+          if (res.ok) playCash();
+          else alert(res.error);
+          finish();
+        },
+      },
+    ],
   });
 }
 
@@ -1806,8 +1978,8 @@ function openDeckCustomizerModal() {
       {
         label: "Save Decks",
         cls: "btn-primary",
-        onClick: () => {
-          const unchecked = [...modalRoot.querySelectorAll("[data-deck-card]")].filter((x) => !x.checked).map((x) => x.dataset.deckCard);
+        onClick: (el) => {
+          const unchecked = [...el.querySelectorAll("[data-deck-card]")].filter((x) => !x.checked).map((x) => x.dataset.deckCard);
           setupOptions.disabledCards = unchecked;
           renderSetup();
         },
@@ -1833,6 +2005,8 @@ function openVictoryModal() {
     : `Tied at ${first.ev} EV, decided by ${first.p.approval !== second.p.approval ? "public approval" : "campaign cash"}`;
 
   const wStats = winner?.stats || {};
+  const runnerUp = standings.find((s) => s.p.id !== winner?.id && getPersonality(s.p))?.p;
+  const lastWord = getPersonality(winner) ? renderQuote(winner, getLine(winner, "win")) : runnerUp ? renderQuote(runnerUp, getLine(runnerUp, "concede")) : "";
 
   showModal({
     title: byElectionDay ? "Election Day: The Polls Are Closed!" : "Election Night Called!",
@@ -1843,6 +2017,7 @@ function openVictoryModal() {
         <h2>${escapeHtml(winner?.name || "")} ${winner?.name === "You" ? "Win" : "Wins"} the Presidency!</h2>
         <p><strong>${howWon}</strong></p>
         <p>${winner?.careerIcon} ${winner?.careerName} • Final cash: ${formatMoney(winner?.cash || 0)} • ${gameState.round} rounds</p>
+        ${lastWord}
         ${renderEvChartSVG(gameState)}
         <div class="stats-grid">
           <div class="stat-card"><strong>${wStats.statesCaptured || 0}</strong>States Captured</div>
@@ -1851,6 +2026,7 @@ function openVictoryModal() {
           <div class="stat-card"><strong>${wStats.contestsWon || 0}</strong>Contests Won</div>
           <div class="stat-card"><strong>${wStats.tradesCompleted || 0}</strong>Trades Made</div>
           <div class="stat-card"><strong>${formatMoney(wStats.totalRentCollected || 0)}</strong>Fees Collected</div>
+          ${gameState.options.secretGoals ? `<div class="stat-card"><strong>${winner?.goalsDone?.length || 0}</strong>Secret Goals</div>` : ""}
           <div class="stat-card"><strong>${wStats.octoberWins || 0}</strong>Oct. Gambits Won</div>
         </div>
         <div style="text-align:left;max-width:440px;margin:16px auto 0">
@@ -1879,7 +2055,7 @@ function openRulesModal() {
     wide: true,
     body: `
       <div style="font-size:13.5px;line-height:1.55">
-        <p><strong>Goal:</strong> Be the first candidate to secure <strong>270 Electoral Votes</strong> (or <strong>150 EV</strong> in Blitz mode) across 50 states + D.C. (538 EV total). Even with $1 left, hitting the target wins immediately!</p>
+        <p><strong>Goal:</strong> Be the first candidate to secure <strong>270 Electoral Votes</strong> (or <strong>${BLITZ_TARGET} EV</strong> in Blitz mode) across 50 states + D.C. (538 EV total). Even with $1 left, hitting the target wins immediately!</p>
         <p><strong>Election Day:</strong> If nobody hits the target, the polls close after the last round (60 in Standard, 45 in Blitz, or whatever you pick at setup). The candidate with the most Electoral Votes wins. Ties go to the higher Public Approval, then the most cash. Election Night then calls the states one by one.</p>
         <p><strong>Home State:</strong> Each candidate draws a home state worth 7 to 12 Electoral Votes, each from a different region. You get it for free and start on its space. You also draw 3 starting offers and can buy any of them, from any region.</p>
         <p><strong>First Lap:</strong> Until you get back around to your home state, you can only buy endorsements in your home region (Northeast, South, Midwest or West). That includes auctions. Endorsements you can't buy yet are faded on the board.</p>
@@ -1895,6 +2071,10 @@ function openRulesModal() {
         <p><strong>Region Bonus:</strong> Whoever holds the most Electoral Votes in a region (Northeast, South, Midwest or West) collects an extra ${formatMoney(REGION_BONUS)} each time they pass FEC Quarter. A tie pays nobody. The cards under the map show who leads.</p>
         <p><strong>Debates:</strong> Every 10 rounds, everyone secretly bids up to $300M on debate prep. The highest bid gains 5 Approval and the lowest loses 2 (unless it's a tie for last). Every bid is spent and goes to the Donor Ball. If the top bids tie, the candidate with fewer Electoral Votes wins. There's no debate in the final round.</p>
         <p><strong>Contests:</strong> Once you finish your first lap, you can contest one rival endorsement per turn. It costs twice the list price plus 2 Public Approval, win or lose. Both sides roll two dice and the higher total takes it (ties go to the defender). The defender adds +1 per Campaign Center, +5 for an HQ and +1 for a Military Base. If you win, its buildings are torn down and the loser gains 1 Approval. A contested endorsement is then safe for 3 rounds.</p>
+        <p><strong>Secret Goals:</strong> Before turn 1, everyone picks one of two hidden goals. Finish it and you collect cash and +${GOAL_APPROVAL} Approval, everyone finds out what it was, and you pick another. Goals are checked at the end of every turn. Don't like yours? Swap it on your turn for ${formatMoney(GOAL_SWAP_COST)}. No new goals are dealt in the last 2 rounds. (Can be turned off at setup.)</p>
+        <ul>${GOALS.map((g) => `<li>${g.icon} <strong>${g.name}:</strong> ${g.text} (${formatMoney(g.cash)})</li>`).join("")}</ul>
+        <p><strong>Rival Personalities:</strong> Each bot has a style you can pick at setup, or leave to chance: ${PERSONALITIES.map((x) => `${x.icon} <strong>${x.title}</strong> (${x.summary.charAt(0).toLowerCase()}${x.summary.slice(1, -1)})`).join(", ")}.</p>
+        <p><strong>Grudges:</strong> Contest a bot's endorsement and it holds a grudge against you, especially if you win a state from it. An angry bot is likelier to contest you and asks more for trades. Grudges cool off over time.</p>
         <p><strong>Public Approval:</strong> Your standing changes what you pay for open endorsements and adds to your contest rolls:</p>
         <ul>
           <li><strong>Beloved</strong> (15 or more): 20% off, +2 to rolls</li>
@@ -1951,7 +2131,7 @@ function showModal({ title, body, buttons = [], wide = false, dismissible = true
     btn.addEventListener("click", () => {
       const fn = buttons[idx].onClick;
       closeModal();
-      if (fn) fn();
+      if (fn) fn(backdrop); // the closed window, so handlers can still read its fields
     });
   });
 

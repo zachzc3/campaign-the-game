@@ -2,15 +2,35 @@
 
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
 import { NETWORKING_UPGRADE_COST } from "../data/careers.js";
-import { REGION_BONUS, calculatePlayerEV, getCurrentPlayer, getPlayerById, getPlayerProperties, getPropertyRent, getPurchasePrice, getRegionStandings, getRoundsLeft, getStateControl, isOpenTo, ownsFullSet, previewStateControl } from "./state.js";
+import { REGION_BONUS, calculatePlayerEV, getCurrentPlayer, getPlayerById, getPlayerProperties, getPropertyRent, getPurchasePrice, getApprovalTier, getRegionStandings, getRoundsLeft, getStateControl, isOpenTo, ownsFullSet, previewStateControl } from "./state.js";
 import { BOARD_TILES } from "../data/board.js";
 import { REGION_OF } from "../data/regions.js";
 import { STATES } from "../data/states.js";
 import { getRouteOptions, landingOnRoute } from "./routes.js";
 import { canContest, getContestBlock, getContestCost, getContestOdds, getContestTargets, previewContest } from "./contest.js";
-import { buildStructure, canBuildOnProperty, executeTrade, mortgageProperty, sellStructure, upgradeNetworking } from "./rules.js";
+import { goalPull, goalTrait } from "./goals.js";
+import { getAppetite, getGrudge, trait } from "./personality.js";
+import { buildStructure, canBuildOnProperty, executeTrade, mortgageProperty, sellStructure, upgradeNetworking, useInspireCard } from "./rules.js";
 
-function diffProfile(state) {
+// Personality and the current secret goal both decide which endorsements a bot loves
+function appetite(state, player, propertyId) {
+  return getAppetite(player, propertyId) * goalPull(state, player, propertyId);
+}
+
+// Difficulty sets the baseline and personality bends it
+function botProfile(state, player) {
+  const base = difficultyProfile(state);
+  return {
+    buffer: base.buffer * trait(player, "buffer"),
+    auctionMult: base.auctionMult * trait(player, "auction"),
+    tradeAccept: base.tradeAccept * trait(player, "tradeAccept"),
+    tradeProposeChance: base.tradeProposeChance * trait(player, "tradeChance") * goalTrait(player, "tradeChance"),
+    contestChance: base.contestChance * trait(player, "contestChance") * goalTrait(player, "contestChance"),
+    minOdds: base.minOdds * trait(player, "minOdds"),
+  };
+}
+
+function difficultyProfile(state) {
   const d = state.options?.aiDifficulty || "competitive";
   if (d === "casual") {
     return { buffer: 220, auctionMult: 0.9, tradeAccept: 1.08, tradeProposeChance: 0.12, contestChance: 0.12, minOdds: 0.45 };
@@ -26,7 +46,7 @@ export function aiShouldBuyProperty(state, player, propertyId) {
   if (!prop) return false;
   const price = getPurchasePrice(state, player, propertyId);
   if (player.cash < price) return false;
-  const prof = diffProfile(state);
+  const prof = botProfile(state, player);
 
   const winnerIfBought = previewStateControl(state, propertyId, player.id);
   if (winnerIfBought === player.id) return true;
@@ -39,23 +59,24 @@ export function aiShouldBuyProperty(state, player, propertyId) {
   if (winnerIfBought !== "mixed" && state.options?.aiDifficulty !== "casual") return false;
 
   // Leftover cash is worthless on Election Day, so spend freely near the end
-  return player.cash - price >= prof.buffer || state.round <= 4 || getRoundsLeft(state) <= 10;
+  // Bots stretch further for the kind of endorsement they love
+  return player.cash - price >= prof.buffer / appetite(state, player, propertyId) ** 2 || state.round <= 4 || getRoundsLeft(state) <= 10;
 }
 
 export function aiAuctionBid(state, player, propertyId, currentBid) {
   const prop = PROPERTY_MAP[propertyId];
   if (!prop) return null;
-  const prof = diffProfile(state);
+  const prof = botProfile(state, player);
 
   const winnerIfBought = previewStateControl(state, propertyId, player.id);
   if (winnerIfBought && winnerIfBought !== "mixed" && winnerIfBought !== player.id && state.options?.aiDifficulty !== "casual") return null;
 
-  let maxBid = prop.cost * prof.auctionMult;
+  let maxBid = prop.cost * prof.auctionMult * appetite(state, player, propertyId);
   if (winnerIfBought === player.id) maxBid *= 1.35;
 
   const setProps = getSetProperties(prop.setId);
   const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
-  if (ownedInSet + 1 === setProps.length) maxBid *= 1.25;
+  if (ownedInSet + 1 === setProps.length) maxBid *= 1.25 * trait(player, "sets");
 
   maxBid = Math.min(Math.floor(maxBid), player.cash - 40);
   const nextBid = currentBid + 10;
@@ -66,11 +87,9 @@ export function aiAuctionBid(state, player, propertyId, currentBid) {
 export function aiChooseGovernor(state, player) {
   const govs = PROPERTIES.filter((p) => p.role === "governor" && !state.ownership[p.id].ownerId && player.cash >= getPurchasePrice(state, player, p.id));
   if (govs.length === 0) return null;
-  const preferred = ["sc_gov", "al_gov", "la_gov", "ky_gov", "ok_gov", "or_gov", "ca_gov"];
-  for (const id of preferred) {
-    if (govs.some((g) => g.id === id)) return id;
-  }
-  return govs[0].id;
+  // The biggest state a single endorsement can win outright
+  const value = (g) => (STATES[g.state].ev / STATES[g.state].propsRequired) * appetite(state, player, g.id);
+  return govs.sort((a, b) => value(b) - value(a))[0].id;
 }
 
 export function aiChooseMilitaryBaseTargets(state, player, count) {
@@ -120,7 +139,8 @@ export function aiTryEmergencyFunds(state, player, needed) {
 }
 
 export function aiDoPostMoveActions(state, player) {
-  const prof = diffProfile(state);
+  const prof = botProfile(state, player);
+  if (aiShouldUseInspire(state, player)) useInspireCard(state, player.id);
   if (player.laps >= 1 && player.networking < 3 && getRoundsLeft(state) > 10) {
     const cost = NETWORKING_UPGRADE_COST[player.networking];
     if (player.cash >= cost + prof.buffer + 150) {
@@ -130,11 +150,18 @@ export function aiDoPostMoveActions(state, player) {
 
   for (const prop of PROPERTIES) {
     const check = canBuildOnProperty(state, player.id, prop.id);
-    if (check.ok && player.cash >= check.cost + prof.buffer + 80) {
+    if (check.ok && player.cash >= check.cost + (prof.buffer + 80) * trait(player, "build") * goalTrait(player, "build")) {
       buildStructure(state, player.id, prop.id);
-      if (player.cash < prof.buffer + 120) break;
+      if (player.cash < (prof.buffer + 120) * trait(player, "build") * goalTrait(player, "build")) break;
     }
   }
+}
+
+// Play Inspire when the approval would lift a tier, when cash is short, or before it's too late to matter
+function aiShouldUseInspire(state, player) {
+  if (player.inspireCards <= 0) return false;
+  const liftsTier = getApprovalTier(player.approval + 3).price < getApprovalTier(player.approval).price;
+  return liftsTier || player.cash < 150 || getRoundsLeft(state) <= 15;
 }
 
 // Would endorsing here win its state and put this player ahead in the region?
@@ -156,7 +183,7 @@ function spaceValue(state, player, index) {
   if (slot.ownerId) return -getPropertyRent(state, tile.propertyId);
   if (!isOpenTo(state, player, tile.propertyId) || player.cash < getPurchasePrice(state, player, tile.propertyId)) return 0;
   const { ev, propsRequired } = STATES[PROPERTY_MAP[tile.propertyId].state];
-  return (ev / propsRequired) * 12 + (leadsRegionWith(state, player, tile.propertyId) ? REGION_BONUS : 0);
+  return (ev / propsRequired) * 12 * appetite(state, player, tile.propertyId) + (leadsRegionWith(state, player, tile.propertyId) ? REGION_BONUS : 0);
 }
 
 // Pick a route by where this roll lands, what lies ahead, and how long it takes
@@ -202,7 +229,7 @@ function tradeWinsElection(state, buyerId, sellerId, giveProps, receiveProps) {
 }
 
 export function aiEvaluateTrade(state, toPlayer, giveProps, receiveProps, cashDelta) {
-  const prof = diffProfile(state);
+  const prof = botProfile(state, toPlayer);
   // Never sell a rival the presidency (casual bots miss this)
   const buyer = getCurrentPlayer(state);
   if (
@@ -231,19 +258,21 @@ export function aiEvaluateTrade(state, toPlayer, giveProps, receiveProps, cashDe
   let outgoing = 0;
   for (const pid of receiveProps) outgoing += valueOf(pid, false);
 
-  return incoming >= outgoing * prof.tradeAccept;
+  // A grudge makes every deal cost more
+  return incoming >= outgoing * prof.tradeAccept * (1 + 0.1 * getGrudge(toPlayer, buyer.id));
 }
 
 // Pick a rival endorsement worth a dice-off, or null. Values EV gained plus EV taken from the leader.
 export function aiChooseContest(state, player) {
   if (getContestBlock(state, player)) return null;
-  const prof = diffProfile(state);
+  const prof = botProfile(state, player);
   const lastPush = getRoundsLeft(state) <= 5;
-  if (!lastPush && (player.approval <= -9 || Math.random() > prof.contestChance)) return null;
+  const angriest = Math.max(0, ...state.players.map((p) => getGrudge(player, p.id)));
+  if (!lastPush && (player.approval <= -9 || Math.random() > prof.contestChance + angriest * 0.05)) return null;
 
   const evs = state.players.filter((p) => p.id !== player.id).map((p) => ({ id: p.id, ev: calculatePlayerEV(state, p.id).ev }));
   const topRival = evs.sort((a, b) => b.ev - a.ev)[0];
-  const reserve = lastPush ? 0 : prof.buffer + 150; // keep enough to buy open endorsements
+  const reserve = lastPush ? 0 : (prof.buffer + 150) * trait(player, "contestReserve"); // keep enough to buy open endorsements
   let best = null;
   for (const prop of getContestTargets(state, player)) {
     if (!canContest(state, player, prop.id).ok || player.cash - getContestCost(prop.id) < reserve) continue;
@@ -251,7 +280,8 @@ export function aiChooseContest(state, player) {
     if (odds < prof.minOdds) continue;
     const change = previewContest(state, player, prop.id);
     const value = change[player.id] - Math.min(0, change[topRival.id]) * 0.6;
-    const score = odds * value;
+    const grudge = getGrudge(player, state.ownership[prop.id].ownerId);
+    const score = odds * value * appetite(state, player, prop.id) * (1 + 0.3 * grudge);
     if (value > 0 && (!best || score > best.score)) best = { id: prop.id, score };
   }
   return best?.id || null;
@@ -261,10 +291,10 @@ export function aiChooseContest(state, player) {
 export function aiFindProactiveTrade(state, aiPlayer) {
   if (state.aiTradeCooldown > 0 || aiPlayer.tradedThisTurn || aiPlayer.tradePermits <= 0) return null;
   if (state.round < 3) return null;
-  const prof = diffProfile(state);
+  const prof = botProfile(state, aiPlayer);
   if (Math.random() > prof.tradeProposeChance) return null;
 
-  const partners = state.players.filter((p) => p.id !== aiPlayer.id && p.tradePermits > 0);
+  const partners = state.players.filter((p) => p.id !== aiPlayer.id && p.tradePermits > 0 && getGrudge(aiPlayer, p.id) < 3);
   if (!partners.length) return null;
 
   // Find a property that completes a state or set for aiPlayer

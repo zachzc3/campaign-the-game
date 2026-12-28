@@ -342,5 +342,5 @@ export const INSPIRE_CARD = {
   id: "spec_inspire_unique",
   name: "Inspire",
   kind: "inspire",
-  text: "Civil Rights Leader Signature Card: Use anytime for +4 Public Approval and $75M grassroots surge.",
+  text: "Civil Rights Leader Signature Card: Use anytime for +3 Public Approval and $50M grassroots surge.",
 };

@@ -11,6 +11,7 @@ import {
   recordEvSnapshot,
   getStateControl,
 } from "./state.js";
+import { addGrudge, trait } from "./personality.js";
 import { announceStateWin, rollDice } from "./rules.js";
 
 export const CONTEST_APPROVAL_COST = 2;
@@ -129,6 +130,8 @@ export function contestProperty(state, playerId, propertyId) {
     recordEvSnapshot(state);
     checkVictory(state);
   }
+  // Losing an endorsement stings, and losing a whole state stings more
+  addGrudge(defender, attacker.id, Math.round((won ? (stateWinnerId ? 3 : 2) : 1) * trait(defender, "grudge")));
   return {
     ok: true, won, propertyId, attackerId: attacker.id, defenderId: defender.id, cost: check.cost,
     attackDice, defenseDice, attack, defense, attackTotal, defenseTotal, stateWinnerId,

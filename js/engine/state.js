@@ -4,8 +4,12 @@ import { STATES, ELECTORAL_VOTES_TO_WIN } from "../data/states.js";
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
 import { BOARD_TILES } from "../data/board.js";
 import { REGIONS, REGION_OF, getHomeStatePool } from "../data/regions.js";
+import { PERSONALITY_MAP } from "../data/personalities.js";
+import { assignPersonalities } from "./personality.js";
 import { CAREER_MAP, NETWORKING_INCOME } from "../data/careers.js";
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS, INSPIRE_CARD } from "../data/cards.js";
+
+export const BLITZ_TARGET = 180;
 
 export const SAVE_KEY = "campaign_the_game_save_v4" /* v4: forked board, so older saves no longer fit */;
 
@@ -26,6 +30,7 @@ export const DEFAULT_OPTIONS = {
   contests: true,         // spend cash + approval on a dice-off for a rival endorsement
   debates: true,          // every 10 rounds, bid cash in secret for approval
   regionBonus: true,      // lead a region on Electoral Votes for extra lap income
+  secretGoals: true,      // pick a hidden side mission that pays cash and approval
   approvalPrices: true,   // approval changes what endorsements cost
   swingStates: true,      // split states go to whoever holds the most endorsements
   aiDifficulty: "competitive", // "casual" | "competitive" | "cutthroat"
@@ -55,7 +60,7 @@ export function formatMoney(millions) {
 export function createGameState(playerConfigs, rawOptions = {}) {
   const options = { ...DEFAULT_OPTIONS, ...rawOptions };
   if (options.mode === "blitz") {
-    options.targetEV = rawOptions.targetEV || 150;
+    options.targetEV = rawOptions.targetEV || BLITZ_TARGET;
     if (rawOptions.startingPropsPerPlayer === undefined) {
       options.startingPropsPerPlayer = 3;
     }
@@ -65,14 +70,26 @@ export function createGameState(playerConfigs, rawOptions = {}) {
 
   const someoneHasOrganizer = playerConfigs.some((p) => p.careerId === "public_organizer");
 
+  const personalityIds = assignPersonalities(playerConfigs, shuffle);
+  const usedNames = new Set();
+
   const players = playerConfigs.map((cfg, idx) => {
     const career = CAREER_MAP[cfg.careerId];
     const color = PLAYER_COLORS[idx % PLAYER_COLORS.length];
+    const character = PERSONALITY_MAP[personalityIds[idx]]?.name;
+    let name = cfg.name?.trim() || character || `Candidate ${idx + 1}`;
+    if (usedNames.has(name)) name += ` ${idx + 1}`;
+    usedNames.add(name);
     return {
       id: `p${idx}`,
       index: idx,
-      name: cfg.name?.trim() || `Candidate ${idx + 1}`,
+      name,
       isAI: Boolean(cfg.isAI),
+      personalityId: personalityIds[idx], // bots only
+      grudges: {}, // rival id -> 0 to 5
+      goal: null, // { id, base, round }, see goals.js
+      goalOffers: [], // goals waiting to be picked from
+      goalsDone: [],
       color: color.hex,
       colorLight: color.light,
       careerId: career.id,
@@ -111,6 +128,8 @@ export function createGameState(playerConfigs, rawOptions = {}) {
         octoberWins: 0,
         statesCaptured: 0,
         auctionsWon: 0,
+        contestsWon: 0,
+        debatesWon: 0,
         tradesCompleted: 0,
         buildingsBuilt: 0,
         totalRentCollected: 0,
@@ -179,6 +198,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
     },
     pregameQueue: [],
     pendingDebate: null, // { number, topic } while a debate is waiting to be held
+    goalNews: [], // finished goals waiting to be announced
     logs: [],
     turnCount: 0,
     targetEV: options.targetEV,
@@ -239,6 +259,8 @@ export function createGameState(playerConfigs, rawOptions = {}) {
       state.pregameQueue.push({ playerId: p.id, type: "place_bases", count: career.militaryBases });
     }
   }
+
+  if (options.secretGoals) players.forEach((p) => state.pregameQueue.push({ playerId: p.id, type: "choose_goal", count: 1 }));
 
   recordEvSnapshot(state);
   addLog(

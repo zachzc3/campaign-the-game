@@ -5,7 +5,7 @@ A political strategy board game designed by **Zachary Cortez**, built as an inte
 **Live Play (GitHub Pages):** https://zachzc3.github.io/campaign-the-game/
 
 ## How to Win
-Secure **270 Electoral Votes** out of 538 across all 50 U.S. states and Washington D.C. Even if you finish with \$1 left, hitting 270 wins the Presidency immediately.
+Secure **270 Electoral Votes** out of 538 across all 50 U.S. states and Washington D.C. Even if you finish with \$1 left, hitting 270 wins the Presidency immediately. Blitz games race to 180.
 
 If nobody gets there, **Election Day** ends the race after a set number of rounds (60 in Standard, 45 in Blitz, adjustable at setup) and the most Electoral Votes wins.
 
@@ -26,6 +26,8 @@ If nobody gets there, **Election Day** ends the race after a set number of round
 - **20 Special Ability cards**, including **Protest**, **Military Bases (+10% rent)**, and **Presidential Pardons**
 - **Backroom Trading** with Trade Permits (max 5 properties, max \$1B cash, 1 trade per turn)
 - **Donor Ball pot** collecting fines/penalties and replenishing to \$200M after each claim
+- **Secret goals**: pick a hidden side mission, finish it for cash and approval, then pick another
+- **Rival personalities**: six bot styles with their own strategy, one-liners and grudges
 - **AI Opponents** that also trade with each other and **Local Pass-and-Play (2–4 players)**
 
 ## Running Locally

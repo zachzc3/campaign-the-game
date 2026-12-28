@@ -6,7 +6,12 @@ import { getLandmark } from "../data/landmarks.js";
 import { REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
 import { CAREERS, NETWORKING_UPGRADE_COST, VICE_PRESIDENTS } from "../data/careers.js";
+import { GOAL_APPROVAL, GOAL_MAP, GOAL_SWAP_COST } from "../data/goals.js";
+import { canSwapGoal, getGoal, getGoalProgress } from "../engine/goals.js";
+import { PERSONALITIES, PERSONALITY_MAP } from "../data/personalities.js";
+import { getLine, getPersonality, getTopGrudge } from "../engine/personality.js";
 import {
+  BLITZ_TARGET,
   PLAYER_COLORS,
   calculatePlayerEV,
   formatMoney,
@@ -212,17 +217,26 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
             <span>Candidate ${idx + 1}</span>
             <span style="color:${color.hex}">● ${color.name}</span>
           </div>
-          <input type="text" data-setup-name="${idx}" value="${escapeHtml(p.name)}" placeholder="Candidate Name" maxlength="22" />
+          <input type="text" data-setup-name="${idx}" value="${escapeHtml(p.name)}" placeholder="${p.isAI ? PERSONALITY_MAP[p.personalityId]?.name || "Mystery rival" : "Candidate Name"}" maxlength="22" />
           <select data-setup-type="${idx}">
             <option value="human" ${!p.isAI ? "selected" : ""}>👤 Human Player</option>
             <option value="ai" ${p.isAI ? "selected" : ""}>🤖 AI Opponent</option>
           </select>
+          ${
+            p.isAI
+              ? `<select data-setup-personality="${idx}" aria-label="Personality">
+            <option value="random">🎲 Surprise me</option>
+            ${PERSONALITIES.map((x) => `<option value="${x.id}" ${x.id === p.personalityId ? "selected" : ""}>${x.icon} ${x.title}</option>`).join("")}
+          </select>`
+              : ""
+          }
           <select data-setup-career="${idx}">
             ${CAREERS.map(
               (c) => `<option value="${c.id}" ${c.id === p.careerId ? "selected" : ""}>${c.icon} ${c.name}</option>`
             ).join("")}
           </select>
           <div class="career-preview">${career.summary}</div>
+          ${p.isAI ? `<div class="career-preview">${PERSONALITY_MAP[p.personalityId]?.summary || "You'll meet this rival when the race begins."}</div>` : ""}
         </div>
       `;
     })
@@ -254,7 +268,7 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
       <div class="hero">
         <span class="hero-badge">The Race: 2016 Edition</span>
         <h1>Campaign: The Game</h1>
-        <p>Court endorsements across all 50 states and Washington D.C. Collect 63 governorships &amp; mayoralties across 25 color sets, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? "150" : "270"} Electoral Votes</strong>, or lead the count on Election Day.</p>
+        <p>Court endorsements across all 50 states and Washington D.C. Collect 63 governorships &amp; mayoralties across 25 color sets, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>, or lead the count on Election Day.</p>
       </div>
 
       <div class="setup-card">
@@ -277,7 +291,7 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
             <label for="opt-mode">Game Mode</label>
             <select id="opt-mode">
               <option value="standard" ${setupOptions.mode === "standard" ? "selected" : ""}>Standard (270 EV, full race)</option>
-              <option value="blitz" ${setupOptions.mode === "blitz" ? "selected" : ""}>Blitz (150 EV + 3 starter props)</option>
+              <option value="blitz" ${setupOptions.mode === "blitz" ? "selected" : ""}>Blitz (${BLITZ_TARGET} EV + 3 starter props)</option>
             </select>
           </div>
           <div class="opt-group">
@@ -322,6 +336,13 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
             <select id="opt-regions">
               <option value="on" ${setupOptions.regionBonus ? "selected" : ""}>On (+${formatMoney(REGION_BONUS)} a lap)</option>
               <option value="off" ${!setupOptions.regionBonus ? "selected" : ""}>Off</option>
+            </select>
+          </div>
+          <div class="opt-group">
+            <label for="opt-goals">Secret Goals</label>
+            <select id="opt-goals">
+              <option value="on" ${setupOptions.secretGoals ? "selected" : ""}>On (hidden side missions)</option>
+              <option value="off" ${!setupOptions.secretGoals ? "selected" : ""}>Off</option>
             </select>
           </div>
           <div class="opt-group">
@@ -469,6 +490,8 @@ export function renderGameShell(state, uiState = {}) {
       const { ev, statesWon } = calculatePlayerEV(state, p.id);
       const pct = Math.min(100, Math.round((ev / state.targetEV) * 100));
       const isCur = p.id === current.id;
+      const persona = getPersonality(p);
+      const grudge = getTopGrudge(p);
       const vpObj = p.vpId ? VICE_PRESIDENTS.find((v) => v.id === p.vpId) : null;
       return `
         <div class="player-card ${isCur ? "active" : ""}" style="--p-color:${p.color}">
@@ -488,6 +511,9 @@ export function renderGameShell(state, uiState = {}) {
             <span>🤝 ${p.tradePermits}</span>
           </div>
           <div class="pc-badges">
+            ${persona ? `<span class="mini-badge" title="${persona.summary}">${persona.icon} ${persona.title}</span>` : ""}
+            ${grudge ? `<span class="mini-badge grudge" title="Grudges make a bot likelier to contest that rival and harder to trade with">${grudge.level >= 4 ? "🤬 Furious" : grudge.level >= 2 ? "😠 Angry" : "😒 Annoyed"} at ${escapeHtml(getPlayerById(state, grudge.rivalId).name.replace(/^You$/, "you"))}</span>` : ""}
+            ${p.goalsDone?.length ? `<span class="mini-badge goal" title="Finished: ${p.goalsDone.map((id) => GOAL_MAP[id].name).join(", ")}">🎯 ${p.goalsDone.length} goal${p.goalsDone.length > 1 ? "s" : ""} done</span>` : ""}
             ${p.homeState ? `<span class="mini-badge">🏠 ${STATES[p.homeState].name}</span>` : ""}
             ${p.firstLap ? `<span class="mini-badge vp">First lap: buying in the ${REGIONS[p.homeRegion].name} only</span>` : ""}
             ${p.inJail ? `<span class="mini-badge jail">JAILED</span>` : ""}
@@ -591,6 +617,8 @@ export function renderGameShell(state, uiState = {}) {
           ${sidebarPlayers}
         </div>
 
+        ${renderGoalPanel(state, current, uiState.moving || diceRolling)}
+
         <div class="panel">
           <h3>Campaign Actions</h3>
           <div class="quick-actions">
@@ -607,7 +635,7 @@ export function renderGameShell(state, uiState = {}) {
             }
             ${
               !current.isAI && current.inspireCards > 0
-                ? `<button class="btn btn-sm btn-primary" id="btn-use-inspire" style="grid-column:span 2">✊ Play Inspire (+4 App, +$75M)</button>`
+                ? `<button class="btn btn-sm btn-primary" id="btn-use-inspire" style="grid-column:span 2">✊ Play Inspire (+3 App, +$50M)</button>`
                 : ""
             }
             ${
@@ -729,6 +757,77 @@ export function renderStateInspector(state, stateCode) {
     </p>
     <div class="list-grid">${cards}</div>
   `;
+}
+
+// A bot's line, shown as a speech bubble in its own color
+export function renderQuote(player, line) {
+  if (!line) return "";
+  return `<div class="quote" style="--p-color:${player.color}"><span>${getPersonality(player).icon}</span><div><b>${escapeHtml(player.name)}</b>${escapeHtml(line)}</div></div>`;
+}
+
+export function renderRivalsBody(rivals) {
+  return `<div class="rivals">${rivals
+    .map((p) => {
+      const x = getPersonality(p);
+      return `
+        <div class="rival" style="--p-color:${p.color}">
+          <div class="rival-icon">${x.icon}</div>
+          <div class="rival-name">${escapeHtml(p.name)}</div>
+          <div class="rival-title">${x.title} • ${p.careerIcon} ${p.careerName}</div>
+          <p>${x.summary}</p>
+          <blockquote>“${getLine(p, "intro")}”</blockquote>
+        </div>`;
+    })
+    .join("")}</div>`;
+}
+
+const goalReward = (goal) => `+${formatMoney(goal.cash)} and +${GOAL_APPROVAL} Approval`;
+
+function goalProgressText(state, player, goal) {
+  const have = getGoalProgress(state, player);
+  return goal.money ? `${formatMoney(have)} of ${formatMoney(goal.need)}` : `${have} of ${goal.need}`;
+}
+
+// The current human's goal. With several humans it stays folded, so nobody sees it by accident.
+function renderGoalPanel(state, current, busy) {
+  const humans = state.players.filter((p) => !p.isAI);
+  const player = current.isAI ? (humans.length === 1 ? humans[0] : null) : current;
+  const goal = getGoal(player);
+  if (!goal || state.phase === "ended") return "";
+  const share = Math.round((getGoalProgress(state, player) / goal.need) * 100);
+  const canSwap = player === current && state.phase === "rolling" && !busy && canSwapGoal(state, player);
+  const body = `
+    <div class="goal-name">${goal.icon} ${goal.name}</div>
+    <div class="goal-text">${goal.text}</div>
+    <div class="goal-bar"><span style="width:${share}%"></span></div>
+    <div class="goal-foot"><span>${goalProgressText(state, player, goal)}</span><span>${goalReward(goal)}</span></div>
+    <button class="btn btn-sm btn-ghost" id="btn-swap-goal" ${canSwap ? "" : "disabled"}>Swap for a new goal (${formatMoney(GOAL_SWAP_COST)})</button>`;
+  return `
+    <div class="panel goal-panel">
+      <h3>🤫 ${humans.length > 1 ? `${escapeHtml(player.name)}'s Secret Goal` : "Your Secret Goal"}</h3>
+      ${humans.length > 1 ? `<details><summary>Tap to peek</summary>${body}</details>` : body}
+    </div>`;
+}
+
+export function renderGoalChoices(player) {
+  const cards = player.goalOffers
+    .map((id) => {
+      const goal = GOAL_MAP[id];
+      return `
+        <button class="goal-card" data-goal="${id}">
+          <span class="goal-icon">${goal.icon}</span>
+          <span class="goal-name">${goal.name}</span>
+          <span class="goal-text">${goal.text}</span>
+          <span class="goal-reward">${goalReward(goal)}</span>
+        </button>`;
+    })
+    .join("");
+  return `<p style="margin-top:0">Pick one to work on. Rivals won't know what it is until you finish it.</p><div class="goal-choices">${cards}</div>`;
+}
+
+export function renderGoalDone(goalId) {
+  const goal = GOAL_MAP[goalId];
+  return `<div class="goal-done"><div class="goal-icon">${goal.icon}</div><div class="goal-name">${goal.name}</div><div class="goal-text">${goal.text}</div><div class="goal-reward">${goalReward(goal)}</div></div>`;
 }
 
 // Home state reveal plus the starting offers, shown before turn 1

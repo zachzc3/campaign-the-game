@@ -4,8 +4,10 @@ import { BOARD_TILES, CORNER_INDICES } from "../data/board.js";
 import { PROPERTY_MAP, getSetProperties } from "../data/properties.js";
 import { REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
+import { fadeGrudges } from "./personality.js";
 import { NETWORKING_UPGRADE_COST, VICE_PRESIDENTS, VP_UNLOCK_LAPS } from "../data/careers.js";
 import { isDebateRound, scheduleDebate } from "./debate.js";
+import { checkGoals } from "./goals.js";
 import { nextTile, passesHome } from "./routes.js";
 import {
   addLog,
@@ -379,9 +381,9 @@ export function useInspireCard(state, playerId) {
   const player = getPlayerById(state, playerId);
   if (!player || player.inspireCards <= 0) return { ok: false };
   player.inspireCards -= 1;
-  player.approval += 4;
-  player.cash += 75;
-  addLog(state, `✊ ${player.name} plays INSPIRE! +4 Public Approval and +$75M grassroots surge!`, "special");
+  player.approval += 3;
+  player.cash += 50;
+  addLog(state, `✊ ${player.name} plays INSPIRE! +3 Public Approval and +$50M grassroots surge!`, "special");
   return { ok: true };
 }
 
@@ -604,6 +606,7 @@ export function resolveLanding(state, player) {
 
 export function advanceTurn(state) {
   if (state.phase === "ended") return;
+  checkGoals(state);
   const current = getCurrentPlayer(state);
   current.tradedThisTurn = false;
   current.contestedThisTurn = false;
@@ -617,6 +620,7 @@ export function advanceTurn(state) {
     }
     state.round += 1;
     recordEvSnapshot(state);
+    fadeGrudges(state);
     if (isDebateRound(state)) scheduleDebate(state);
     const left = getRoundsLeft(state);
     if (left === 10 || left === 5) addLog(state, `🗳️ Election Day is near: ${left} rounds left!`, "state_win");
