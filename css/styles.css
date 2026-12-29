@@ -2769,3 +2769,17 @@ button:disabled {
   display: block;
   font-size: 10px;
 }
+
+.piece-picker {display:grid; grid-template-columns:repeat(6,1fr);gap:5px}
+.piece-picker button {background:#f0f3f8;border:2px solid transparent;border-radius:10px;padding:5px 0;font-size:20px;cursor:pointer;min-width:0}
+.piece-picker button:hover {background:#dde7f5}
+.piece-picker button[aria-pressed=true] {border-color:var(--player-color);background:white;box-shadow:0 2px 6px #182e5122}
+.piece-label {font-size:12px;font-weight:800;color:#243551}
+.tile-tokens .token {font-size:17px}
+@keyframes campaignHop {
+  0% { transform:translate(var(--dx),var(--dy)) }
+  50% { transform:translate(calc(var(--dx) / 2),calc(var(--dy) / 2 - 12px)) scale(1.16) }
+  100% { transform:translate(0,0) }
+}
+.flight-piece {position:fixed;z-index:999;pointer-events:none;font-size:18px;animation:campaignHop var(--duration) ease-in-out}
+.path-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px}

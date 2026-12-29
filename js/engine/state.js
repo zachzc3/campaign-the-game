@@ -114,6 +114,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
       careerId: career.id,
       careerName: career.name,
       careerIcon: career.icon,
+      piece: cfg.piece ?? idx,
       cash: 1500 + (career.extraCash || 0), // $1.5B Super PAC + career bonus
       networking: career.networking,
       approval: career.approval,
@@ -232,7 +233,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
       homeProps.forEach((id) => { state.ownership[id].ownerId = p.id; });
       p.homeIndex = BOARD_TILES.findIndex((t) => homeProps.includes(t.propertyId));
       p.position = p.homeIndex;
-      p.firstLap = true;
+      p.firstLap = !options.openNation;
       const st = STATES[p.homeState];
       addLog(state, `🏠 ${p.name}: home state is ${st.name} (+${st.ev} EV) in the ${REGIONS[p.homeRegion].name}.`, "state_win");
       state.pregameQueue.push({ playerId: p.id, type: "home_offers", count: 3 + (CAREER_MAP[p.careerId].startRandomProps || 0) });

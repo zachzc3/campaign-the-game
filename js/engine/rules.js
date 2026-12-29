@@ -592,6 +592,16 @@ export function advanceTurn(state) {
       return;
     }
     state.round += 1;
+    if (state.round === 4 && state.options.mode === "blitz") {
+      for (const p of state.players) p.firstLap = false;
+      addLog(state, "Blitz • Nationwide campaigning is open!", "state_win");
+    }
+    for (const p of state.players) {
+      if (p.inquiryRound === state.round) {
+        p.approval -= 5;
+        addLog(state, "📰 Donor records leaked! " + p.name + " loses 5 Approval.", "approval");
+      }
+    }
     recordEvSnapshot(state);
     fadeGrudges(state);
     updateNews(state);

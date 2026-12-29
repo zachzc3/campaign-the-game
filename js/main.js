@@ -65,7 +65,8 @@ import { newsEffect } from "./engine/modifiers.js";
 import { aiDebateBid, holdDebate } from "./engine/debate.js";
 import { aiChooseGoal, chooseGoal, dealGoals, getGoal, swapGoal } from "./engine/goals.js";
 import { getLine, getPersonality } from "./engine/personality.js";
-import { forkAhead, getRouteOptions } from "./engine/routes.js";
+import { cast, pieces, powers, usePower, forecast, pathToWin } from "./engine/campaign.js";
+import { tileAfter, forkAhead, getRouteOptions } from "./engine/routes.js";
 import {
   aiChooseContest,
   aiChooseGovernor,
@@ -200,6 +201,12 @@ function renderSetup() {
   }
   appEl.innerHTML = renderSetupScreen(setupPlayers, setupOptions, savedMeta, uiState);
 
+  appEl.querySelectorAll("[data-piece]").forEach(btn => btn.onclick = () => {
+    const seat = Number(btn.dataset.seat);
+    setupPlayers[seat].piece = Number(btn.dataset.piece);
+    renderSetup();
+    appEl.querySelector(`[data-seat="${seat}"][aria-pressed=true]`).focus({preventScroll:true});
+  });
   document.getElementById("btn-resume-save")?.addEventListener("click", () => {
     const saved = loadGameState();
     if (saved) {
@@ -250,6 +257,7 @@ function renderSetup() {
           targetEV: 270,
           startingPropsPerPlayer: 2,
           electionRound: 30,
+          openNation: true,
           aiDifficulty: "cutthroat",
           speed: "fast",
           auctions: true,
@@ -268,9 +276,20 @@ function renderSetup() {
     uiState.advancedOpen = e.target.open;
   });
 
+  appEl.querySelectorAll("[data-character]").forEach(sel => sel.onchange = () => {
+    const candidate = setupPlayers[sel.dataset.character];
+    if (sel.value === "") candidate.name = "";
+    else {
+      const [name, careerId, piece] = cast[sel.value];
+      Object.assign(candidate, {name, careerId, piece});
+    }
+    renderSetup();
+  });
   appEl.querySelectorAll("[data-setup-name]").forEach((inp) => {
     inp.addEventListener("input", () => {
       setupPlayers[Number(inp.dataset.setupName)].name = inp.value;
+      const character = appEl.querySelector(`[data-character="${inp.dataset.setupName}"]`);
+      if (character) character.value = "";
     });
   });
   appEl.querySelectorAll("[data-setup-type]").forEach((sel) => {
@@ -296,6 +315,7 @@ function renderSetup() {
 
   document.getElementById("opt-mode")?.addEventListener("change", (e) => {
     uiState.activePreset = "";
+    setupOptions.openNation = false;
     setupOptions.mode = e.target.value;
     setupOptions.targetEV = e.target.value === "blitz" ? BLITZ_TARGET : 270;
     setupOptions.startingPropsPerPlayer = e.target.value === "blitz" ? 3 : 0;
@@ -402,6 +422,13 @@ function sayNow(player, event) {
 function renderGame() {
   if (!gameState) return;
   appEl.innerHTML = renderGameShell(gameState, uiState);
+
+  document.getElementById("travel")?.addEventListener("click", () => {
+    getCurrentPlayer(gameState).planTravel = true;
+    onHumanRoll();
+  });
+  document.getElementById("strategy")?.addEventListener("click", openHQ);
+  document.getElementById("path-win")?.addEventListener("click", openPath);
 
   document.getElementById("btn-open-rules")?.addEventListener("click", openRulesModal);
   document.getElementById("btn-toggle-mute")?.addEventListener("click", () => {
@@ -725,7 +752,7 @@ function withRoute(player, steps, onReady) {
 // ==================== STEP-BY-STEP HOP ANIMATION ====================
 function animateMovePlayer(player, steps, onComplete) {
   const fast = gameState.options?.speed === "fast";
-  if (fast || steps <= 0) {
+  if ((fast && player.isAI) || matchMedia("(prefers-reduced-motion: reduce)").matches || steps <= 0) {
     movePlayerBy(gameState, player, steps);
     renderGame();
     onComplete();
@@ -734,25 +761,38 @@ function animateMovePlayer(player, steps, onComplete) {
 
   const game = gameState;
   uiState.moving = true;
-  uiState.hoppingPlayerId = player.id;
+  uiState.hoppingPlayerId = null;
   let remaining = steps;
-  const stepMs = Math.max(55, Math.min(130, 950 / steps));
+  const stepMs = fast ? 78 : 150;
+  const pawn = () => appEl.querySelector(`[data-pawn="${player.id}"]`);
 
   const tick = () => {
     if (gameState !== game) return;
+    const from = pawn()?.getBoundingClientRect();
     stepPlayer(gameState, player);
     remaining -= 1;
     renderGame();
+    const target = pawn();
+    const to = target?.getBoundingClientRect();
+    if (from && to && to.width) {
+      const ghost = target.cloneNode(true);
+      ghost.className = "token flight-piece";
+      ghost.style.cssText += `;left:${to.left}px;top:${to.top}px;--dx:${from.left-to.left}px;--dy:${from.top-to.top}px;--duration:${stepMs}ms`;
+      target.style.visibility = "hidden";
+      document.body.append(ghost);
+      setTimeout(() => { ghost.remove(); target.style.visibility = ""; }, stepMs);
+    }
     if (remaining > 0) {
       setTimeout(tick, stepMs);
-    } else {
+    } else setTimeout(() => {
+      if (gameState !== game) return;
       uiState.moving = false;
       uiState.hoppingPlayerId = null;
       renderGame();
       onComplete();
-    }
+    }, stepMs);
   };
-  setTimeout(tick, stepMs);
+  tick();
 }
 
 // ==================== PRE-GAME CAREER BONUSES ====================
@@ -1108,8 +1148,8 @@ function onHumanRoll() {
       addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} ${d1}+${d2}=${sum}.`);
     }
 
-    withRoute(player, sum, () => {
-      animateMovePlayer(player, sum, () => {
+    chooseTravel(player, sum, steps => withRoute(player, steps, () => {
+      animateMovePlayer(player, steps, () => {
         gameState.rolledThisTurn = !isDoubles || player.inJail;
         const landing = resolveLanding(gameState, player);
 
@@ -1123,7 +1163,7 @@ function onHumanRoll() {
 
         presentLandingModal(player, landing, afterLanding);
       });
-    });
+    }));
   }, gameState.options?.speed === "fast" ? 90 : 320);
 }
 
@@ -1170,7 +1210,7 @@ function presentLandingModal(player, landing, onDone) {
   if (landing.kind === "buy_property") {
     showModal({
       title: `Available Endorsement`,
-      body: renderDeedCard(gameState, landing.propertyId) + approvalPriceNote(player, landing.prop) + rivalWinWarning(player, landing.prop),
+      body: `<p><strong>${forecast(gameState,player,landing.prop)}</strong></p>` + renderDeedCard(gameState, landing.propertyId) + approvalPriceNote(player, landing.prop) + rivalWinWarning(player, landing.prop),
       buttons: [
         {
           label: `Buy for ${formatMoney(getPurchasePrice(gameState, player, landing.propertyId))}`,
@@ -1675,6 +1715,7 @@ function maybeRunAITurn() {
 function runOneAIRoll(player) {
   if (!gameState || gameState.phase === "ended") return;
 
+  if (usePower(gameState, player)) addLog(gameState, player.name + " • " + powers[player.careerId][0]);
   if (player.inJail) {
     if (player.pardonCards > 0) {
       player.pardonCards -= 1;
@@ -2279,6 +2320,12 @@ function openVictoryModal() {
         <p>${winner?.careerIcon} ${winner?.careerName} • Final cash: ${formatMoney(winner?.cash || 0)} • ${gameState.round} rounds</p>
         ${lastWord}
         ${renderEvChartSVG(gameState)}
+        ${[["debatesWon","🎤 Best debater"],["tradesCompleted","🤝 Top negotiator"],["statesCaptured","🗺️ Most state captures"],["contestsWon","⚔️ Most contests won"]].map(([key,title])=>{
+          const best = Math.max(...gameState.players.map(p=>p.stats?.[key] || 0));
+          if (!best) return "";
+          const names = gameState.players.filter(p=>p.stats?.[key] === best).map(p=>escapeHtml(p.name));
+          return `<p><b>${title}</b> · ${names.join(", ")} (${best})</p>`;
+        }).join("")}
         <div class="stats-grid">
           <div class="stat-card"><strong>${wStats.statesCaptured || 0}</strong>States Captured</div>
           <div class="stat-card"><strong>${wStats.buildingsBuilt || 0}</strong>Centers/HQs Built</div>
@@ -2318,7 +2365,8 @@ function openRulesModal() {
         <p><strong>Goal:</strong> Be the first candidate to secure <strong>270 Electoral Votes</strong> (or <strong>${BLITZ_TARGET} EV</strong> in Blitz mode) across 50 states + D.C. (538 EV total). Even with $1 left, hitting the target wins immediately!</p>
         <p><strong>Election Day:</strong> If nobody hits the target, the polls close after the last round (60 in Standard, 45 in Blitz, or whatever you pick at setup). The candidate with the most Electoral Votes wins. Ties go to the higher Public Approval, then the most cash. Election Night then calls the states one by one.</p>
         <p><strong>Home State:</strong> Each candidate draws a home state worth 7 to 12 Electoral Votes, each from a different region. You get it for free and start on its space. You also draw 3 starting offers and can buy any of them, from any region.</p>
-        <p><strong>First Lap:</strong> Until you get back around to your home state, you can only buy endorsements in your home region (Northeast, South, Midwest or West). That includes auctions. Endorsements you can't buy yet are faded on the board.</p>
+        <p><strong>First Lap:</strong> Chaos opens nationwide immediately. Blitz opens by round 4. Otherwise, until you get back around to your home state, you can only buy endorsements in your home region (Northeast, South, Midwest or West). That includes auctions. Endorsements you can't buy yet are faded on the board.</p>
+        <p><strong>Campaign Actions</strong> · Roll with travel options to adjust movement by one stop for $50M. Path to Victory ranks open states. Campaign HQ allows one action per turn, including your career power every five rounds. AI rivals automatically use their powers.</p>
         <p><strong>Routes:</strong> The board forks twice each lap. At Jail, go through the <strong>Midwest</strong> (13 spaces) or the <strong>Sun Belt</strong> (17). At the FEC Audit, go through the <strong>Northeast</strong> (9) or the <strong>West</strong> (14). You pick after you roll, when your move passes the fork. If your home region is on one of the routes during your first lap, you have to take it.</p>
         <p><strong>States vs. Property Sets:</strong></p>
         <ul>
@@ -2330,7 +2378,7 @@ function openRulesModal() {
         <p><strong>Networking (FEC Quarter Income):</strong> ${NETWORKING_INCOME.map((income, level) => `Lv.${level} = ${formatMoney(income)}`).join(", ")} per lap. Upgrade after your 1st lap ($250M / $500M / $1B).</p>
         <p><strong>Region Bonus:</strong> Whoever holds the most Electoral Votes in a region (Northeast, South, Midwest or West) collects an extra ${formatMoney(REGION_BONUS)} each time they pass FEC Quarter. A tie pays nobody. The cards under the map show who leads.</p>
         <p><strong>Debates:</strong> Every 10 rounds, everyone secretly bids up to $300M on debate prep. The highest bid gains 5 Approval and the lowest loses 2 (unless it's a tie for last). Every bid is spent and goes to the Donor Ball. If the top bids tie, the candidate with fewer Electoral Votes wins. There's no debate in the final round.</p>
-        <p><strong>Contests:</strong> Once you finish your first lap, you can contest one rival endorsement per turn. It costs twice the list price plus 2 Public Approval, win or lose. Both sides roll two dice and the higher total takes it (ties go to the defender). The defender adds +1 per Campaign Center, +5 for an HQ and +1 for a Military Base. If you win, its buildings are torn down and the loser gains 1 Approval. A contested endorsement is then safe for 3 rounds.</p>
+        <p><strong>Contests:</strong> Once nationwide campaigning opens, you can contest one rival endorsement per turn. It costs twice the list price plus 2 Public Approval, win or lose. Both sides roll two dice and the higher total takes it (ties go to the defender). The defender adds +1 per Campaign Center, +5 for an HQ and +1 for a Military Base. If you win, its buildings are torn down and the loser gains 1 Approval. A contested endorsement is then safe for 3 rounds.</p>
         <p><strong>Secret Goals:</strong> Before turn 1, everyone picks one of two hidden goals. Finish it and you collect cash and +${GOAL_APPROVAL} Approval, everyone finds out what it was, and you pick another. Goals are checked at the end of every turn. Don't like yours? Swap it on your turn for ${formatMoney(GOAL_SWAP_COST)}. No new goals are dealt in the last 2 rounds. (Can be turned off at setup.)</p>
         <ul>${GOALS.map((g) => `<li>${g.icon} <strong>${g.name}:</strong> ${g.text} (${formatMoney(g.cash)})</li>`).join("")}</ul>
         <p><strong>Rival Personalities:</strong> Each bot has a style you can pick at setup, or leave to chance: ${PERSONALITIES.map((x) => `${x.icon} <strong>${x.title}</strong> (${x.summary.charAt(0).toLowerCase()}${x.summary.slice(1, -1)})`).join(", ")}.</p>
@@ -2418,3 +2466,78 @@ function closeModal() {
 }
 
 init();
+
+function openPath() {
+  const p = getCurrentPlayer(gameState);
+  const {needed, picks, total} = pathToWin(gameState, p);
+  showModal({
+    title: "Path to " + gameState.targetEV,
+    body: `<p><strong>${needed} EV to go</strong> · This route adds ${total} EV if you collect every open endorsement listed. States are ranked by votes per open endorsement, including future stops outside your home region.</p>
+      <div class="path-list">${picks.map(st => `<button class="btn btn-navy btn-sm" data-plan="${st.code}">${st.name} · +${st.ev} EV (${st.count} open)</button>`).join("")}</div>
+      ${total < needed ? "<p>You’ll also need to trade or contest rival holdings.</p>" : ""}
+      <div id="plan-detail"></div>`,
+    onMount: el => el.querySelectorAll("[data-plan]").forEach(btn => {
+      btn.onclick = () => {
+        const detail = el.querySelector("#plan-detail");
+        detail.innerHTML = renderStateInspector(gameState, btn.dataset.plan);
+        detail.scrollIntoView({block:"nearest"});
+      };
+    })
+  });
+}
+
+function openHQ() {
+  const p = getCurrentPlayer(gameState);
+  const [name, benefit] = powers[p.careerId];
+  const waiting = p.powerReady > gameState.round;
+  function action(label, disabled, apply) {
+    return {label, disabled, onClick: () => {
+      apply();
+      p.hqTurn = gameState.turnCount;
+      addLog(gameState, p.name + " • " + label);
+      persist();
+      renderGame();
+      showToast(label);
+    }};
+  }
+  const buttons = [
+    action(name + (waiting ? " · round " + p.powerReady : " · free"), waiting, () => usePower(gameState,p)),
+    action("TV ads · $100M for +3 Approval", p.cash < 100, () => {p.cash -= 100; p.approval += 3;}),
+    action("Fundraiser · +$100M for −2 Approval", false, () => {p.cash += 100; p.approval -= 2;})
+  ];
+  if (!p.donorDecision) {
+    const decide = (cash, approval, secret=false) => {
+      p.donorDecision = true;
+      p.cash += cash;
+      p.approval += approval;
+      if (secret && Math.random() < 0.5) p.inquiryRound = gameState.round + 3;
+    };
+    buttons.push(action("Disclose · +$300M, −4 Approval",false,()=>decide(300,-4)),
+      action("Accept privately · +$200M",false,()=>decide(200,0,true)),
+      action("Decline · +3 Approval",false,()=>decide(0,3)));
+  }
+  showModal({title:"Campaign HQ",body:`<p>Choose one action per turn. You have ${formatMoney(p.cash)} and ${p.approval} Approval.</p>
+    <p><b>${name}</b> · ${benefit}. Recharges every five rounds.</p>
+    ${p.donorDecision ? "" : "<p><b>A controversial donor calls.</b> You can answer once per campaign. A private donation has a 50% chance of leaking in three rounds, costing 5 Approval.</p>"}`,buttons});
+}
+
+function chooseTravel(player, sum, move) {
+  if (!player.planTravel) return move(sum);
+  delete player.planTravel;
+  const buttons = [sum, sum - 1, sum + 1].map(steps => {
+    const fork = forkAhead(player, steps);
+    const routes = fork ? getRouteOptions(player, fork) : [null];
+    const destinations = routes.map(route => {
+      const routes = route ? {...player.routes, [fork.id]:route.id} : player.routes;
+      return BOARD_TILES[tileAfter({...player,routes},steps)].fullName;
+    });
+    const cost = steps === sum ? 0 : 50;
+    return {label:steps + " stops · " + destinations.join(" / ") + (cost ? " · $50M" : " · free"),
+      disabled:player.cash < cost, onClick:()=>{
+        player.cash -= cost;
+        if (cost) addLog(gameState, player.name + " • Charter to move " + steps + " stops (−$50M)");
+        move(steps);
+      }};
+  });
+  showModal({title:"Plan your trip", body:`You rolled ${sum}. Pay for a charter to move one extra stop or one fewer. Doubles still count.`,dismissible:false,buttons});
+}

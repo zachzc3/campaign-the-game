@@ -5,6 +5,7 @@ import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS, getSetProperties, getStateProp
 import { getLandmark } from "../data/landmarks.js";
 import { REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
+import { cast, pieces, powers, forecast } from "../engine/campaign.js";
 import { CAREERS, MATE_HOME_BONUS, MATE_MAP, NETWORKING_UPGRADE_COST } from "../data/careers.js";
 import { GOAL_APPROVAL, GOAL_MAP, GOAL_SWAP_COST } from "../data/goals.js";
 import { NEWS_MAP } from "../data/news.js";
@@ -312,6 +313,10 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
             <span>Candidate ${idx + 1}</span>
             <span style="color:${color.hex}">● ${color.name}</span>
           </div>
+          ${p.isAI ? "" : `<select data-character="${idx}" aria-label="Choose a character">
+            <option value="">Custom candidate</option>
+            ${cast.map(([name,careerId,piece],i) => `<option value="${i}" ${p.name===name && p.careerId===careerId ? "selected":""}>${pieces[piece][0]} ${name} · ${CAREERS.find(c=>c.id===careerId).name}</option>`).join("")}
+          </select>`}
           <input type="text" data-setup-name="${idx}" value="${escapeHtml(p.name)}" placeholder="${p.isAI ? PERSONALITY_MAP[p.personalityId]?.name || "Mystery rival" : "Candidate Name"}" maxlength="22" />
           <div class="setup-player-row">
             <select data-setup-type="${idx}" aria-label="Player type">
@@ -327,12 +332,16 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
                 : ""
             }
           </div>
+          <div class="piece-label">Board piece · ${pieces[p.piece ?? idx][1]}</div>
+          <div class="piece-picker">${pieces.map(([icon,name],i) => `<button type="button" data-piece="${i}" data-seat="${idx}" aria-label="${name}" title="${name}" aria-pressed="${i === (p.piece ?? idx)}">${icon}</button>`).join("")}</div>
+          <div class="piece-label">Candidate career</div>
           <select data-setup-career="${idx}" aria-label="Candidate career">
             ${CAREERS.map(
               (c) => `<option value="${c.id}" ${c.id === p.careerId ? "selected" : ""}>${c.icon} ${c.name}</option>`
             ).join("")}
           </select>
           <div class="career-preview">${career.summary}</div>
+          <div class="career-preview"><b>${powers[career.id][0]}</b> · ${powers[career.id][1]} every five rounds</div>
           ${p.isAI ? `<div class="career-preview">${PERSONALITY_MAP[p.personalityId]?.summary || "You'll meet this rival when the race begins."}</div>` : ""}
         </div>
       `;
@@ -556,6 +565,12 @@ function getActiveGuidedHint(state, current) {
   const viewer = !current.isAI ? current : humans.length === 1 ? humans[0] : null;
   if (!viewer) return null;
 
+  const lesson = [
+    "Roll normally or use Campaign Actions to preview stops and charter a detour. Select a state on the map to inspect endorsements.",
+    "Check the EV preview before buying. A multi-endorsement state pays no votes while any office is open.",
+    "Open Campaign HQ for your career power or a donor decision. Approval affects contests and can change prices."
+  ][state.round - 1];
+  if (lesson && !shown["lesson"+state.round]) return {id:"lesson"+state.round, text:"💡 "+lesson};
   const frontrunnerId = getFrontrunnerId(state);
   if (frontrunnerId && !shown.frontrunner) {
     const leader = getPlayerById(state, frontrunnerId);
@@ -582,7 +597,7 @@ function getActiveGuidedHint(state, current) {
   if (viewer.firstLap && state.options.homeStart && !shown.lap1) {
     return {
       id: "lap1",
-      text: `💡 Home Loop: buy endorsements in the ${REGIONS[viewer.homeRegion].name} until you circle back to ${STATES[viewer.homeState].name} to unlock the entire map.`,
+      text: `💡 Home Loop: buy endorsements in the ${REGIONS[viewer.homeRegion].name} ${state.options.mode === "blitz" ? "until round 4 at the latest" : "until you circle back to " + STATES[viewer.homeState].name} to unlock the entire map.`,
     };
   }
   return null;
@@ -758,7 +773,7 @@ export function renderGameShell(state, uiState = {}) {
       ? `<div class="tile-tokens">${tokens
           .map(
             (t) =>
-              `<span class="token ${hoppingPlayerId === t.id ? "hopping" : ""}" style="background:${t.color}" title="${escapeHtml(t.name)}">${t.careerIcon}</span>`
+              `<span data-pawn="${t.id}" class="token ${hoppingPlayerId === t.id ? "hopping" : ""}" style="background:${t.color}" title="${escapeHtml(t.name)}">${pieces[t.piece ?? t.index]?.[0] || t.careerIcon}</span>`
           )
           .join("")}</div>`
       : "";
@@ -818,7 +833,7 @@ export function renderGameShell(state, uiState = {}) {
         <div class="player-card ${isCur ? "active" : ""}" style="--p-color:${p.color}">
           <div class="pc-top">
             <div>
-              <div class="pc-name">${p.careerIcon} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>
+              <div class="pc-name">${pieces[p.piece ?? p.index]?.[0] || p.careerIcon} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>
               <div class="pc-career">${p.careerName} • ${statesWon.length} state${statesWon.length === 1 ? "" : "s"} won</div>
             </div>
             <div class="pc-ev">${ev} / ${state.targetEV}</div>
@@ -837,7 +852,7 @@ export function renderGameShell(state, uiState = {}) {
             ${grudge ? `<span class="mini-badge grudge" title="Grudges make a bot likelier to contest that rival and harder to trade with">${grudge.level >= 4 ? "🤬 Furious" : grudge.level >= 2 ? "😠 Angry" : "😒 Annoyed"} at ${escapeHtml(getPlayerById(state, grudge.rivalId).name.replace(/^You$/, "you"))}</span>` : ""}
             ${p.goalsDone?.length ? `<span class="mini-badge goal" title="Finished: ${p.goalsDone.map((id) => GOAL_MAP[id].name).join(", ")}">🎯 ${p.goalsDone.length} goal${p.goalsDone.length > 1 ? "s" : ""} done</span>` : ""}
             ${p.homeState ? `<span class="mini-badge">🏠 ${STATES[p.homeState].name}</span>` : ""}
-            ${p.firstLap ? `<span class="mini-badge vp" title="Circle back to ${STATES[p.homeState].name} to unlock nationwide buying and Contests">🔒 Home Loop: ${REGIONS[p.homeRegion].name} only${stopsLeft ? ` (${stopsLeft} stops left)` : ""}</span>` : ""}
+            ${p.firstLap ? `<span class="mini-badge vp" title="Circle back to ${STATES[p.homeState].name} to unlock nationwide buying and Contests">🔒 Home Loop: ${REGIONS[p.homeRegion].name} only${state.options.mode === "blitz" ? " through round 3" : stopsLeft ? ` (${stopsLeft} stops left)` : ""}</span>` : ""}
             ${p.inJail ? `<span class="mini-badge jail">JAILED</span>` : ""}
             ${mate ? `<span class="mini-badge vp" title="${mate.perk} ${mate.drawback}">🤝 ${mate.name}${p.ticket ? ` of ${STATES[p.ticket.homeState].name}` : ""}</span>` : ""}
             ${p.protestCards > 0 ? `<span class="mini-badge">📢 Protest ×${p.protestCards}</span>` : ""}
@@ -972,6 +987,11 @@ export function renderGameShell(state, uiState = {}) {
 
         <div class="panel panel-actions">
           <h3>Campaign Actions</h3>
+          ${!current.isAI && !current.inJail && !state.rolledThisTurn && !uiState.moving && !diceRolling && state.phase === "rolling" ? '<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel">Roll with travel options · ±1 for $50M</button>' : ""}
+          <div class="quick-actions" style="margin-bottom:6px">
+            <button class="btn btn-sm btn-navy" id="path-win" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" ? "disabled" : ""}>Path to ${state.targetEV}</button>
+            <button class="btn btn-sm btn-emerald" id="strategy" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" || current.hqTurn === state.turnCount ? "disabled" : ""}>Campaign HQ</button>
+          </div>
           <div class="quick-actions">
             <button class="btn btn-sm btn-navy" id="btn-open-build" title="${escapeHtml(buildInfo.tooltip)}" ${!buildInfo.enabled ? "disabled" : ""}>${buildInfo.label}</button>
             <button class="btn btn-sm btn-emerald" id="btn-upgrade-net" title="${escapeHtml(netTooltip)}" ${!canUpgradeNet ? "disabled" : ""}>
@@ -1242,8 +1262,9 @@ export function renderHomeBody(state, player, offers) {
       return `
         <div class="prop-item" style="--set-color:${PROPERTY_SETS[prop.setId].color}">
           <strong>${prop.name}</strong>
-          <span>${st.name}: <strong>${st.ev} EV</strong>${st.propsRequired > 1 ? ` (1 of ${st.propsRequired} endorsements)` : ""}</span>
+          <span>${st.name}: <strong>${st.ev} EV</strong>${st.propsRequired > 1 ? ` · ${getStateProperties(prop.state).filter(x=>state.ownership[x.id].ownerId===player.id).length}/${st.propsRequired} held` : ""}</span>
           <span style="color:var(--muted)">${PROPERTY_SETS[prop.setId].name} • Charge ${formatMoney(prop.rents[0])}</span>
+          <b>${mine ? "" : forecast(state,player,prop)}</b>
           <button class="btn btn-sm btn-emerald" data-offer="${id}" ${mine || player.cash < price ? "disabled" : ""}>${mine ? "✓ Yours" : `Buy for ${formatMoney(price)}`}</button>
         </div>`;
     })
@@ -1254,7 +1275,7 @@ export function renderHomeBody(state, player, offers) {
       <div class="home-name">🏠 ${home.name}</div>
       <div><strong>${home.ev} EV</strong>, yours for free. You start on its space.</div>
     </div>
-    <p style="font-size:13.5px"><strong>Your first lap:</strong> you can only buy endorsements in the <strong>${region}</strong>. Get back around to ${home.name} and the whole country opens up.</p>
+    <p style="font-size:13.5px">${!player.firstLap ? "Nationwide campaigning is open." : state.options.mode === "blitz" ? `Buy in ${region} until round 4 or your first lap ends, whichever comes first.` : `<strong>Your first lap:</strong> you can only buy endorsements in the <strong>${region}</strong>. Get back around to ${home.name} and the whole country opens up.`}</p>
     <h4 style="margin:12px 0 6px">Your starting offers${extra > 0 ? ` (${extra} extra from your ${player.careerName} career)` : ""}</h4>
     <p style="margin:0 0 8px;font-size:12.5px;color:var(--muted)">Buy any you like, from any region. You have ${formatMoney(player.cash)}.</p>
     <div class="list-grid ${offers.length === 4 || offers.length === 2 ? "cols-2" : ""}">${cards}</div>`;
