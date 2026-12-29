@@ -1,3 +1,6 @@
+import {formats,races} from '../engine/advanced.js'
+import {piece} from './studio.js'
+import {bar,setup} from './advanced.js'
 import {portrait} from "../edition.js";
 // Rendering helpers for Setup, Perimeter Board, Sidebar, Deed Cards, Tracker, and Modals
 
@@ -395,8 +398,9 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
       </div>
 
       <div class="setup-card">
+        ${setup(setupOptions)}
         <div class="edition"><button class="btn" id="homeMenu">← Menu</button>
-        <label>Electoral map <select id="year">${[2008,2016,2024].map(y=>`<option ${(setupOptions.year||2016)===y?'selected':''}>${y}</option>`).join('')}</select></label>
+        <label ${setupOptions.advanced?'style="display:none"':""}>Electoral map <select id="year">${[2008,2016,2024].map(y=>`<option ${(setupOptions.year||2016)===y?'selected':''}>${y}</option>`).join('')}</select></label>
         <label>Challenge seed <input id="seed" maxlength="32" placeholder="Optional" value="${escapeHtml(setupOptions.seed||'')}"></label><small id="duration">Use the same seed and settings to replay a deal.</small></div>
         ${resumeHTML}
 
@@ -577,7 +581,7 @@ function renderRaceStrip(state) {
       <span class="race-target-tag">🏁 Race to ${state.targetEV} EV</span>
       <div class="race-pills">${pills}</div>
       <button type="button" id="motion">${state.options.speed==='instant'?'Animate':'Skip moves'}</button>
-      <div class="national" aria-label="Electoral votes out of 538">${standings.map(({p,ev})=>`<i style="background:${p.color};width:${ev/538*100}%"></i>`).join('')}<b style="left:${state.targetEV/538*100}%" title="${state.targetEV} to win"></b></div>
+      <div class="national" aria-label="Electoral votes out of ${state.options.year===1960?537:538}">${standings.map(({p,ev})=>`<i style="background:${p.color};width:${ev/(state.options.year===1960?537:538)*100}%"></i>`).join('')}<b style="left:${state.targetEV/(state.options.year===1960?537:538)*100}%" title="${state.targetEV} to win"></b></div>
     </div>`;
 }
 
@@ -819,7 +823,7 @@ export function renderGameShell(state, uiState = {}) {
       ? `<div class="tile-tokens">${tokens
           .map(
             (t) =>
-              `<span data-pawn="${t.id}" class="token ${hoppingPlayerId === t.id ? "hopping" : ""}" style="background:${t.color}" title="${escapeHtml(t.name)}">${pieces[t.piece ?? t.index]?.[0] || t.careerIcon}</span>`
+              `<span data-pawn="${t.id}" class="token ${hoppingPlayerId === t.id ? "hopping" : ""}" style="background:${t.color}" title="${escapeHtml(t.name)}">${piece(t)}</span>`
           )
           .join("")}</div>`
       : "";
@@ -879,8 +883,8 @@ export function renderGameShell(state, uiState = {}) {
         <div class="player-card ${isCur ? "active" : ""}" style="--p-color:${p.color}">
           <div class="pc-top">
             <div>
-              <div class="pc-name">${pieces[p.piece ?? p.index]?.[0] || p.careerIcon} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>
-              <div class="pc-career">${p.careerName} • ${statesWon.length} state${statesWon.length === 1 ? "" : "s"} won</div>
+              <div class="pc-name">${p.brand?.face?`<span class="mini4">${portrait(p,{id:p.brand.face})}</span> ${escapeHtml(p.brand.pin)}`:pieces[p.piece ?? p.index]?.[0] || p.careerIcon} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>
+              ${p.brand?.slogan?`<small>${escapeHtml(p.brand.slogan)}</small>`:""}<div class="pc-career">${p.careerName} • ${statesWon.length} state${statesWon.length === 1 ? "" : "s"} won</div>
             </div>
             <div class="pc-ev">${ev} / ${state.targetEV}</div>
           </div>
@@ -942,7 +946,7 @@ export function renderGameShell(state, uiState = {}) {
           <span style="font-size:22px">🗳️</span>
           <div>
             <div class="brand-title">Campaign: The Game</div>
-            <div class="brand-sub">${state.options.year||2016} • The Race to ${state.targetEV} EV • ${state.options.mode === "blitz" ? "Blitz" : "Standard"}</div>
+            <div class="brand-sub">${state.options.era||state.options.year||2016} • The Race to ${state.targetEV} EV • ${state.options.career?races[state.options.career.stage]:state.options.advanced?formats[state.options.format||"classic"][0]:state.options.mode==="blitz"?"Blitz":"Standard"}</div>
           </div>
         </div>
         <div class="topbar-stats">
@@ -959,6 +963,7 @@ export function renderGameShell(state, uiState = {}) {
         </div>
       </div>
       ${renderRaceStrip(state)}
+      ${bar(state)}
     </header>
 
     <nav class="mobile-tabs" aria-label="Campaign views">
@@ -1026,7 +1031,7 @@ export function renderGameShell(state, uiState = {}) {
       <aside class="sidebar">
         <div class="panel panel-actions">
           <h3>Campaign Actions</h3>
-          ${!current.isAI && !current.inJail && !state.rolledThisTurn && !uiState.moving && !diceRolling && state.phase === "rolling" ? '<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel">Roll with travel options · ±1 for $50M</button>' : ""}
+          ${!current.isAI && !current.inJail && !state.rolledThisTurn && !uiState.moving && !diceRolling && state.phase === "rolling" && state.options.format!=='grassroots' ? `<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel">${current.transport?"✈ Plan flight · free":"Roll with travel options · ±1 for $50M"}</button>` : ""}
           <div class="quick-actions" style="margin-bottom:6px">
             <button class="btn btn-sm btn-navy" id="path-win" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" ? "disabled" : ""}>Path to ${state.targetEV}</button>
             <button class="btn btn-sm btn-emerald" id="strategy" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" || current.hqTurn === state.turnCount ? "disabled" : ""}>Campaign HQ</button>

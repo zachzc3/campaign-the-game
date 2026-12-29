@@ -1,3 +1,5 @@
+import {allocations} from './data/trail.js'
+import {finish,observe} from './library.js'
 import { STATES } from './data/states.js'
 import { STATE_PATHS } from './data/uspaths.js'
 import { REGION_OF } from './data/regions.js'
@@ -11,18 +13,19 @@ const shifts = {
   2024:{CA:-1,CO:1,FL:1,IL:-1,MI:-1,MT:1,NY:-1,NC:1,OH:-1,OR:1,PA:-1,TX:2,WV:-1}
 }
 export function edition(year=2016){
-  for(const [k,s] of Object.entries(STATES)) s.ev=base[k]+(shifts[year]?.[k]||0)
+  for(const [k,s] of Object.entries(STATES)) s.ev=allocations[year]?.[k]??(base[k]+(shifts[year]?.[k]||0))
 }
 export function cover(saved){
   return `<main class="cover"><section>
-    <div class="seal">★</div><small>THE RACE TO 270</small>
+    <div class="seal">★</div><small>THE RACE TO 270 &nbsp; / &nbsp; V4.0</small>
     <h1>Campaign<span>The Game</span></h1>
-    <p>Win endorsements. Flip states.<br>Take the White House.</p>
+    <p>Win endorsements. Flip states. Take the White House.</p>
     ${saved?'<button id="resume">Continue campaign →</button>':''}
     <button id="quick">Quick Play →</button>
+    <button id="career">Road to the White House</button>
     <button id="custom">Custom Campaign</button>
     <button id="learn">How to Play</button>
-    <footer><button id="online">Play online · Beta</button> · <button id="records">Career record</button></footer>
+    <footer><button id="online">Play online · Beta</button> · <button id="records">Presidential Library</button></footer><div id="settings4"><button id="music4">♫ Music</button><button id="theme4">Change theme</button><button id="style4">Candidate studio</button></div>
     </section><aside><svg aria-hidden="true" viewBox="0 0 976 595">${Object.entries(STATE_PATHS).map(([k,d],i)=>`<path d="${d}" style="--delay:${i*.09}s"/>`).join('')}</svg>
     <small>50 STATES &amp; D.C. &nbsp; ★ &nbsp; 538 ELECTORAL VOTES</small></aside></main>`
 }
@@ -51,6 +54,7 @@ export function records(){
   try{return JSON.parse(localStorage.getItem('race.records')||'[]')}catch{return []}
 }
 export function track(s){
+  observe(s)
   const rows=getStandings(s)
   const history=s.calls??=[]
   const previous=s.lastCalls??={}
@@ -65,12 +69,13 @@ export function track(s){
   }
   for(const k of Object.keys(previous)) if(!rows.some(r=>r.statesWon.includes(k)))delete previous[k]
   if(s.phase!=='ended'||s.recorded)return
+  finish(s)
   s.recorded=true
-  const human=rows.find(r=>!r.p.isAI)
+  const human=rows.find(r=>!r.p.isAI)||s.withdrawn?.filter(p=>!p.isAI).map(p=>({p,statesWon:[]}))[0]
   if(!human)return
   const won=human.p.id===s.winnerId
   const margin=rows[0].ev-rows[1].ev
-  const badges=[won&&'President-elect',won&&margin>=100&&'Landslide',human.statesWon.length>=15&&'Coalition builder',human.p.fulfilled&&'Promise kept'].filter(Boolean)
+  const badges=[won&&(!s.options.career||s.options.career.stage>=6)&&'President-elect',won&&margin>=100&&'Landslide',human.statesWon.length>=15&&'Coalition builder',human.p.fulfilled&&'Promise kept'].filter(Boolean)
   const entry={won,margin,badges,career:human.p.careerName,mode:s.options.mode,minutes:Math.round((Date.now()-s.started)/60000)}
   try{localStorage.setItem('race.records',JSON.stringify([entry,...records()].slice(0,100)))}catch{}
 }

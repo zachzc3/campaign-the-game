@@ -310,7 +310,7 @@ export function addLog(state, message, category = "info") {
 }
 
 export function getPlayerById(state, playerId) {
-  return state.players.find((p) => p.id === playerId) || null;
+  return state.players.find((p) => p.id === playerId) || state.withdrawn?.find(p=>p.id===playerId) || null;
 }
 
 export function getCurrentPlayer(state) {
@@ -465,7 +465,7 @@ export function getBuildCost(state, playerId, propertyId, isHQ = false) {
   if (player?.vpDiscountBuild) {
     cost = Math.round(cost * 0.8); // only in saves from before conventions
   }
-  return Math.round(cost * mateEffect(player, "build", 1));
+  return Math.round(cost * mateEffect(player, "build", 1) * (player.team?.includes("field") ? 0.8 : 1));
 }
 
 export function getNetworkingIncome(player) {
@@ -480,6 +480,7 @@ export function getStandings(state) {
 }
 
 export function checkVictory(state) {
+  if (state.phase === "pregame" && state.options.advanced) return null;
   if (state.phase === "ended") return getPlayerById(state, state.winnerId);
   const { p, ev } = getStandings(state)[0];
   if (ev < state.targetEV) return null;
@@ -487,7 +488,7 @@ export function checkVictory(state) {
   state.endReason = "electoral";
   state.phase = "ended";
   recordEvSnapshot(state);
-  addLog(state, `🏆 ${p.name} ${verb(p, "reaches", "reach")} ${ev} Electoral Votes and ${verb(p, "WINS", "WIN")} THE PRESIDENCY!`, "victory");
+  addLog(state, `🏆 ${p.name} ${verb(p, "reaches", "reach")} ${ev} Electoral Votes and ${verb(p, "WINS", "WIN")} THE ELECTION!`, "victory");
   return p;
 }
 

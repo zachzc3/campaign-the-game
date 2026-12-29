@@ -1,8 +1,34 @@
-# Campaign: The Game — The Race to 270
+# Campaign: The Game — Version 4.0
 
-A political strategy board game designed by **Zachary Cortez**, built as an interactive browser game playable solo against AI candidates or in local pass-and-play (2–4 players).
+A political strategy board game by **Zachary Cortez**. Serve this directory over HTTP or use the standalone HTML build for solo and pass-and-play games.
 
-**Live Play (GitHub Pages):** https://zachzc3.github.io/campaign-the-game/
+## Choosing a campaign
+
+- **Quick Play** starts a three-candidate Classic game.
+- **Road to the White House** runs eight elections from City Council to re-election. Local campaigns use the national board as a support meter with shorter deadlines and smaller targets. Winning advances the career. Losing allows another run. Funds, allies, past investigations and rival grudges carry forward.
+- **Custom Campaign → Advanced** enables eight staff roles, travel upgrades, timed debates, local events, ethics reviews, Election Central and the scenario deck. Choose from eleven formats and nine election years. The 1960 scenario has 537 votes and a majority of 269. The fictional 2028 scenario uses the 2024 allocation.
+- **Candidate studio** saves a portrait, campaign button and slogan for the first human candidate. Music is optional.
+- **Presidential Library** stores up to 80 election maps, local rankings, achievements and the last completed series. Download a result as an SVG. Saves and the library are specific to the browser and site. Switching between a hosted copy and the standalone file creates separate records.
+
+## Series and rooms
+
+Tournament uses three 15-round races. Marathon uses three races with custom rules. Choose Next heat on the results screen. Wins decide the series, followed by total electoral votes.
+
+For a shared board, use the served version. Choose Play online, host a room, and share the invitation code with trusted players. Guests see the same screen including secret choices. The host chooses who controls the board. Use Second screen on both windows to share within one browser profile. Online mode uses PeerJS signaling and WebRTC, which some networks block. Rankings remain on the host device.
+
+## Forecasts
+
+Election Central samples 300 allocations of outstanding votes or 1,000 with a pollster. It holds won states fixed and weights remaining votes by cash, approval and endorsements. These are estimates of the current position. Future purchases, trades and the election deadline can change the outcome.
+
+## Checks
+
+Run with Node 24 or a compatible runtime.
+
+```sh
+node tests/campaign.mjs
+node tests/edition.mjs
+node tests/advanced.mjs
+```
 
 ## How to Win
 Secure **270 Electoral Votes** out of 538 across all 50 U.S. states and Washington D.C. Even if you finish with \$1 left, hitting 270 wins the Presidency immediately. Blitz games race to 180.

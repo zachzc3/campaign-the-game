@@ -81,3 +81,30 @@ export function playVictory() {
   const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
   notes.forEach((f, i) => tone(f, 0.2, "triangle", 0.1, i * 0.12));
 }
+
+// Filtered noise gives the press shutters and applause different envelopes.
+function burst(length,frequency,volume,delay=0){
+  const c=ctx()
+  if(!c)return
+  const data=c.createBuffer(1,Math.floor(length*c.sampleRate),c.sampleRate)
+  const channel=data.getChannelData(0)
+  for(let i=0;i<channel.length;i++)channel[i]=2*Math.random()-1
+  const src=c.createBufferSource(),filter=c.createBiquadFilter(),gain=c.createGain()
+  const t=c.currentTime+delay
+  filter.type='bandpass'
+  filter.frequency.value=frequency
+  gain.gain.setValueAtTime(.00001,t)
+  gain.gain.exponentialRampToValueAtTime(volume,t+length*.16)
+  gain.gain.exponentialRampToValueAtTime(.00001,t+length)
+  src.buffer=data
+  src.connect(filter).connect(gain).connect(c.destination)
+  src.start(t)
+}
+export function shutter(){
+  burst(.055,3000,.17)
+  burst(.075,1300,.22,.07)
+}
+export function applause(){
+  burst(3,820,.2)
+  for(let i=0;i<75;i++)burst(.1,1200+Math.random()*2200,.07,Math.random()*1.75)
+}

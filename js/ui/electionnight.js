@@ -4,13 +4,16 @@ import { REGION_OF, REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
 import { planElectionNight } from "../engine/electionnight.js";
 import { getPlayerById } from "../engine/state.js";
-import { playCall, playSuspense, playVictory } from "./audio.js";
+import { applause, playCall, playSuspense, playVictory } from "./audio.js";
 import { escapeHtml } from "./render.js";
 import { renderUSMapSVG } from "./usmap.js";
 
 export function runElectionNight(state, root, onDone) {
   const { calls, decisiveIndex, clinched, uncalled } = planElectionNight(state);
   const winner = getPlayerById(state, state.winnerId);
+  const race=escapeHtml(state.summary?.title||'Election Night');
+  const recount=state.summary?.margin<=5;
+
   const totals = Object.fromEntries(state.players.map((p) => [p.id, 0]));
   const pace = state.options?.speed === "fast" ? 0.5 : 1;
   const baseDelay = Math.min(600, Math.max(220, 16000 / Math.max(1, calls.length)));
@@ -23,7 +26,7 @@ export function runElectionNight(state, root, onDone) {
       <div class="en-stage">
         <div class="en-top">
           <div class="en-live"><span></span>LIVE</div>
-          <h2>Election Night</h2>
+          <h2>${race}</h2>
           <button class="btn btn-sm en-skip" type="button">Skip →</button>
         </div>
         <div class="en-headline">The polls are closed. Results are coming in…</div>
@@ -103,9 +106,10 @@ export function runElectionNight(state, root, onDone) {
   const finish = () => {
     if (finished) return;
     finished = true;
+    applause();
     clearTimeout(timer);
     updateTotals();
-    if (clinched) setHeadline(`🏆 <strong>${escapeHtml(winner.name)}</strong> ${winner.name === "You" ? "win" : "wins"} the Presidency!`, "winner");
+    if (clinched) setHeadline(`🏆 <strong>${escapeHtml(winner.name)}</strong> ${winner.name === "You" ? "win" : "wins"} the election!`, "winner");
     else {
       const rival = state.players.find((p) => p.id !== winner.id && totals[p.id] === totals[winner.id]);
       const how = rival && rival.approval !== winner.approval ? "public approval" : "campaign cash";
@@ -114,6 +118,14 @@ export function runElectionNight(state, root, onDone) {
     }
     stage.querySelector(`[data-en-player="${winner.id}"]`).classList.add("winner");
     foot.textContent = uncalled.length ? `${uncalled.length} state${uncalled.length > 1 ? "s" : ""} went to no one` : "";
+    if(!matchMedia("(prefers-reduced-motion: reduce)").matches){
+      for(let i=0;i<55;i++){
+        const chip=document.createElement("i");
+        chip.className="confetti4";
+        chip.style.cssText=`left:${i*37%98}%;background:${[winner.color,"#edbe59","white"][i%3]};animation-delay:${(i%9)*.09}s`;
+        stage.append(chip);
+      }
+    }
     button.textContent = "See Full Results →";
     button.classList.add("btn-primary");
   };
@@ -122,7 +134,7 @@ export function runElectionNight(state, root, onDone) {
     if (i >= calls.length) return finish();
     const call = calls[i];
     if (i === decisiveIndex) {
-      setHeadline(`Too close to call: <strong>${escapeHtml(STATES[call.code].name)}</strong> (${call.ev} EV)`, "suspense");
+      setHeadline(`${recount?'Recount in progress':'Too close to call'} · <strong>${escapeHtml(STATES[call.code].name)}</strong> (${call.ev} EV)`, "suspense");
       shapes(call.code).forEach((el) => el.classList.add("en-flashing"));
       playSuspense();
       return after(3400, () => {
@@ -154,5 +166,11 @@ export function runElectionNight(state, root, onDone) {
   });
 
   updateTotals();
-  after(1600, () => step(0));
+  function countdown(n){
+    if(!n)return step(0);
+    setHeadline("Polls close in "+n);
+    after(700,()=>countdown(n-1));
+  }
+  if(state.endReason==="election_day"&&state.options.speed!=="instant")countdown(3);
+  else after(800,()=>step(0));
 }

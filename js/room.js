@@ -20,24 +20,27 @@ function bar(){
 export function lobby(show,start){
   show({title:'Online pass-and-play',body:`<p>For trusted friends. Everyone sees the same board, including private choices. The host sets up the seats and hands over control. Keep the host tab open.</p>
     <p>Uses PeerJS signaling and direct WebRTC. Players can see each other’s network addresses. Some networks block connections.</p>
+    <p>For a three-game series choose Advanced → Tournament after hosting. To share between two windows of this browser without a network, select Second screen on both.</p>
+    <label>Connection <select id="connection4"><option value="web">Online</option><option value="local">Second screen</option></select></label>
     <label>Invitation code <input id="invite" maxlength="16" autocomplete="off" placeholder="Required to join"></label>`,
-    buttons:[{label:'Host room',onClick:()=>connect('',start)},
+    buttons:[{label:'Host room',onClick:el=>connect('',start,el.querySelector('#connection4').value)},
       {label:'Join room',onClick:el=>{
         const code=el.querySelector('#invite').value.trim().toLowerCase()
-        if(/^[0-9a-f]{16}$/.test(code))connect(code,start)
+        if(/^[0-9a-f]{16}$/.test(code))connect(code,start,el.querySelector('#connection4').value)
         else {alert('Enter the 16-character invitation code.');lobby(show,start)}
       }}]})
 }
-async function connect(invite,start){
+async function connect(invite,start,mode){
   if(document.querySelector('.room'))return
   const panel=bar(), status=panel.firstChild
   document.querySelector('#app').replaceChildren()
   const code=invite||crypto.randomUUID().replaceAll('-','').slice(0,16)
   const fail=()=>status.textContent='Connection failed. Leave and retry.'
   try{
-    if(!window.Peer)await load('peerjs')
+    if(mode==='web'&&!window.Peer)await load('peerjs')
     if(invite&&!window.DOMPurify)await load('purify')
     const id='campaign-board-'+code
+    if(mode==='local')return localRoom(id,invite,panel,status,code,start)
     const peer=new Peer(invite?undefined:id)
     const timeout=setTimeout(fail,20000)
     peer.on('error',fail)
@@ -75,7 +78,7 @@ function host(peer,panel,status,code){
           const elements=original.querySelectorAll(controls)
           copy.querySelectorAll(controls).forEach((node,i)=>{
             const target=elements[i]
-            if(target.id==='btn-new-game'||target.id==='btn-toggle-mute'){node.remove();return}
+            if(target.id==='btn-new-game'||target.id==='btn-toggle-mute'||target.id==='save-result'||target.textContent.trim()==='Main menu'){node.remove();return}
             node.dataset.remote=targets.push(target)-1
             if(target.matches('input')){
               node.setAttribute('value',target.value)
@@ -122,7 +125,7 @@ function join(connection,status){
   status.textContent='Waiting for host…'
   const waiting=setTimeout(()=>status.textContent='No connection yet. Try another network.',25000)
   connection.on('open',()=>clearTimeout(waiting))
-  connection.on('close',()=>status.textContent='Room closed')
+  connection.on('close',()=>{clearTimeout(waiting);status.textContent='Room closed'})
   connection.on('error',()=>status.textContent='Could not join')
   const frame=document.createElement('iframe')
   frame.setAttribute('sandbox','allow-same-origin')
@@ -134,7 +137,10 @@ function join(connection,status){
   connection.on('data',msg=>{
     if(typeof msg?.html!=='string')return
     status.textContent=msg.control?'Your control':'Watching · Host passes control'
+    const scroll=doc.querySelector('.modal-body')?.scrollTop||0
+    const title=doc.querySelector('.modal-header')?.textContent
     doc.body.innerHTML=DOMPurify.sanitize(msg.html,{FORBID_TAGS:['style','a','form','img','link','meta','iframe','audio','video','animate','use','foreignObject'],FORBID_ATTR:['src','href','srcset','autofocus','formaction']})
+    if(title&&doc.querySelector('.modal-header')?.textContent===title)doc.querySelector('.modal-body')?.scrollTo(0,scroll)
     for(const el of doc.querySelectorAll('[data-remote]')){
       const field=el.matches('input,select')
       el.addEventListener(field?'change':'click',e=>{
@@ -145,4 +151,50 @@ function join(connection,status){
     }
     doc.body.inert=!msg.control
   })
+}
+
+// Same-origin second screen for two windows on the same computer. The room
+// code is shared manually. No WebRTC signaling is needed for this transport.
+function localLink(id,guestId){
+ const channel=new BroadcastChannel(id+'-'+guestId)
+ const events={}
+ const link={
+   peer:guestId,open:true,
+   on(event,fn){events[event]=fn},
+   send(msg){if(link.open)channel.postMessage({type:'data',msg})},
+   close(){
+     if(!link.open)return
+     channel.postMessage({type:'close'})
+     link.open=false
+     channel.close()
+     events.close?.()
+   }
+ }
+ channel.onmessage=({data})=>{
+   if(data.type==='close')link.close()
+   else if(data.type==='data')events.data?.(data.msg)
+   else if(data.type==='open')events.open?.()
+ }
+ window.addEventListener('pagehide',()=>link.close(),{once:true})
+ link.accept=()=>{events.open?.();if(link.open)channel.postMessage({type:'open'})}
+ return link
+}
+function localRoom(id,invite,panel,status,code,start){
+ const discovery=new BroadcastChannel(id)
+ if(invite){
+   const guestId=crypto.randomUUID()
+   join(localLink(id,guestId),status)
+   discovery.postMessage(guestId)
+ }else{
+   host({on(_,incoming){
+     discovery.onmessage=({data})=>{
+       if(typeof data!=='string'||data.length!==36)return
+       const guest=localLink(id,data)
+       incoming(guest)
+       guest.accept()
+     }
+   }},panel,status,code)
+   start()
+ }
+ window.addEventListener('pagehide',()=>discovery.close(),{once:true})
 }

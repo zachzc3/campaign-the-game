@@ -1,3 +1,7 @@
+import {configure,begin,formats,races,news} from './engine/advanced.js'
+import {flight,polls,office,debate,localEvent,investigation} from './ui/advanced.js'
+import {career,ladder,library,download,table,archive} from './library.js'
+import {pauseMusic,settings,applyStyle} from './ui/studio.js'
 import {cover,lessons,edition,records,track} from './edition.js'
 import {useStream,random} from './random.js'
 // Main application controller for Campaign: The Game (v2)
@@ -20,6 +24,7 @@ import {
   createGameState,
   formatMoney,
   getCurrentPlayer,
+  checkVictory,
   drawStartingOffers,
   getApprovalTier,
   getNetworkingIncome,
@@ -111,7 +116,7 @@ import {
 } from "./ui/render.js";
 import { renderEvChartSVG } from "./ui/usmap.js";
 import { runElectionNight } from "./ui/electionnight.js";
-import { playCard, playCash, playDice, playGavel, playStateWin, toggleMute } from "./ui/audio.js";
+import { shutter, playCard, playCash, playDice, playGavel, playStateWin, toggleMute } from "./ui/audio.js";
 
 const appEl = document.getElementById("app");
 const modalRoot = document.getElementById("modal-root");
@@ -150,7 +155,7 @@ function menu(){
   appEl.innerHTML=cover(hasSavedGame());
   const button=(id,fn)=>appEl.querySelector('#'+id)?.addEventListener('click',fn);
   button('resume',()=>{renderSetup();document.querySelector('#btn-resume-save')?.click()});
-  button('custom',renderSetup);
+  button('custom',()=>{if(setupOptions.career||setupOptions.series)setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};renderSetup()});
   button('quick',()=>quick(false));
   button('learn',()=>lesson(0));
   button('online',async()=>{
@@ -161,14 +166,23 @@ function menu(){
       renderSetup();
     });
   });
-  button('records',()=>{
-    const a=records(), wins=a.filter(r=>r.won).length;
-    const careers=a.map(r=>r.career);
-    const favorite=[...new Set(careers)].sort((x,y)=>careers.filter(c=>c===y).length-careers.filter(c=>c===x).length)[0];
-    showModal({title:'Career record',body:a.length?
-      `<h3>${wins} wins · ${a.length-wins} losses</h3><p>Favorite career · ${escapeHtml(favorite)}<br>Closest finish · ${Math.min(...a.map(r=>r.margin))} EV</p><p>${escapeHtml([...new Set(a.flatMap(r=>r.badges))].join(' · '))}</p><small>Last 100 campaigns on this device, highest-ranked human.</small>`:
-      '<p>Complete a campaign to earn badges and track your record here.</p>'});
-  });
+  button('records',()=>library(showModal,records()));
+  button('career',()=>careerMenu(career()));
+  settings(button,showModal);
+}
+function careerMenu(c){
+ const finished=c.stage>=races.length;
+ const play=(choice)=>{
+   const next=structuredClone(c);
+   if(choice==='allies')next.allies++;
+   if(choice==='cash'){next.reserve+=150;next.scandals++}
+   setupPlayers=[{name:'You',isAI:false,careerId:'senator'}, {...newBot('tech_mogul'),personalityId:'brawler'}, {...newBot('governor'),personalityId:'builder'}];
+   setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic',era:2016,career:next};
+   startGame();
+ };
+ showModal({title:finished?'Two terms complete':'Next race · '+races[c.stage],body:ladder(c)+(finished?'':'<h3>Choose a campaign strategy</h3>'),buttons:finished?
+  [{label:'Start a new career',onClick:()=>careerMenu({stage:0,allies:0,scandals:0,reserve:0,rivals:{},history:[]})}]:
+  [{label:'Build trust · +1 ally',cls:'btn-primary',onClick:()=>play('allies')},{label:'Take donor cash · +$150M, +1 scandal',onClick:()=>play('cash')}]});
 }
 function quick(guided){
   setupPlayers=[{name:'You',isAI:false,careerId:'senator'},newBot('tech_mogul'),newBot('military_leader')];
@@ -249,6 +263,20 @@ function renderSetup() {
   appEl.innerHTML = renderSetupScreen(setupPlayers, setupOptions, savedMeta, uiState);
 
   document.querySelector('#homeMenu').onclick=menu;
+  document.querySelector('#complexity').onchange=e=>{
+    setupOptions.advanced=e.target.selectedIndex===1;
+    setupOptions.format='classic';
+    setupOptions.era=setupOptions.advanced?setupOptions.year||2016:undefined;
+    renderSetup();
+  };
+  const format=document.querySelector('#format');
+  if(format)format.onchange=e=>{
+    setupOptions.format=e.target.value;
+    if(e.target.value==='king')while(setupPlayers.length<4)setupPlayers.push(newBot('governor'));
+    renderSetup();
+  };
+  const era=document.querySelector('#era');
+  if(era)era.onchange=e=>setupOptions.era=Number(e.target.value);
   document.querySelector('#year').onchange=e=>setupOptions.year=Number(e.target.value);
   document.querySelector('#seed').oninput=e=>setupOptions.seed=e.target.value.trim();
   const times=records().filter(r=>r.mode===setupOptions.mode&&r.minutes>0).map(r=>r.minutes).sort((a,b)=>a-b);
@@ -290,7 +318,7 @@ function renderSetup() {
   appEl.querySelectorAll("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const preset = btn.dataset.preset;
-      const {year,seed}=setupOptions;
+      const {year,seed,format,era,advanced}=setupOptions;
       uiState.activePreset = preset;
       const disabledCards = setupOptions.disabledCards;
       if (preset === "classic") {
@@ -323,7 +351,7 @@ function renderSetup() {
           disabledCards,
         };
       }
-      Object.assign(setupOptions,{year,seed});
+      Object.assign(setupOptions,{year,seed,format,era,advanced});
       renderSetup();
     });
   });
@@ -441,11 +469,25 @@ function renderSetup() {
 function startGame() {
   if(hasSavedGame()&&!confirm("Replace the saved campaign?"))return;
   clearSavedGame();
-  edition(setupOptions.year);
-  delete setupOptions.cursor;
-  useStream(setupOptions);
+  const options=configure(structuredClone(setupOptions));
+  if(options.advanced){
+    options.era??=2016;
+    options.year=({2020:2016,2028:2024})[options.era]||options.era;
+    if(options.year===1960&&options.targetEV===270)options.targetEV=269;
+    if(options.era===1992&&setupPlayers.length<3)setupPlayers.push(newBot('governor'));
+    if(options.format==='king')while(setupPlayers.length<4)setupPlayers.push(newBot('governor'));
+    if(['cup','marathon'].includes(options.format))options.series??={played:0,table:{},seats:structuredClone(setupPlayers)};
+  }
+  edition(options.year);
+  delete options.cursor;
+  useStream(options);
   lastQuipTurn = -9;
-  gameState = createGameState(setupPlayers, setupOptions);
+  gameState = createGameState(setupPlayers, options);
+  begin(gameState);
+  if(options.series&&!options.series.played){
+    for(const p of gameState.players)Object.assign(options.series.seats[p.index],{name:p.name,personalityId:p.personalityId});
+  }
+  applyStyle(gameState);
   useStream(gameState.options);
   gameState.started=Date.now();
   uiState.seenCalls=0;
@@ -488,6 +530,19 @@ function renderGame() {
   track(gameState);
   uiState.seenCalls=gameState.calls.length;
   appEl.innerHTML = renderGameShell(gameState, uiState);
+  if(gameState.options.advanced){
+    const player=getCurrentPlayer(gameState);
+    const central=document.querySelector('#central');
+    central.disabled=uiState.moving||uiState.diceRolling||player.isAI;
+    central.onclick=()=>polls(gameState,showModal);
+    const staff=document.querySelector('#office');
+    staff.disabled=central.disabled||gameState.phase!=='rolling';
+    staff.onclick=()=>office(gameState,showModal,()=>{persist();renderGame()});
+    if(gameState.options.format==='grassroots'){
+      const net=document.getElementById('btn-upgrade-net');
+      if(net)net.disabled=true;
+    }
+  }
 
   for(const {code} of gameState.calls.slice(before)){
     appEl.querySelectorAll('.us-state-path[data-state="'+code+'"]').forEach(path=>path.classList.add('flipped'));
@@ -505,7 +560,7 @@ function renderGame() {
 
   document.getElementById("btn-open-rules")?.addEventListener("click", openRulesModal);
   document.getElementById("btn-toggle-mute")?.addEventListener("click", () => {
-    toggleMute();
+    toggleMute();pauseMusic();
     renderGame();
   });
   document.getElementById("btn-new-game")?.addEventListener("click", () => {
@@ -881,6 +936,9 @@ function processPregameQueue() {
   if (!gameState) return;
   if (gameState.pregameQueue.length === 0) {
     gameState.phase = "rolling";
+    if(gameState.options.advanced&&checkVictory(gameState)){
+      persist();renderGame();return openElectionNight();
+    }
     persist();
     renderGame();
     maybeRunAITurn();
@@ -1263,7 +1321,7 @@ function onHumanRoll() {
           renderGame();
         };
 
-        presentLandingModal(player, landing, afterLanding);
+        presentLandingModal(player, landing, ()=>localEvent(gameState,player,showModal,afterLanding));
       });
     }));
   }, gameState.options.speed==="instant"?0:gameState.options?.speed === "fast" ? 90 : 320);
@@ -1746,6 +1804,8 @@ function passDevice(player, title, onReady) {
 }
 
 function openDebate(onDone) {
+  gameState.debatesHeld=(gameState.debatesHeld||0)+1;
+  if(gameState.options.advanced){shutter();return debate(gameState,showModal,onDone);}
   const bids = {};
   gameState.players.filter((p) => p.isAI).forEach((p) => { bids[p.id] = aiDebateBid(gameState, p); });
   const humans = gameState.players.filter((p) => !p.isAI);
@@ -1827,6 +1887,13 @@ function rivalWinWarning(player, prop) {
 
 // ==================== AI TURN ====================
 function maybeRunAITurn() {
+  if(gameState?.options.advanced&&gameState.phase==='rolling'){
+    const s=gameState;
+    return investigation(s,getCurrentPlayer(s),showModal,()=>{if(s!==gameState)return;persist();renderGame();continueTurn()});
+  }
+  continueTurn();
+}
+function continueTurn() {
   if (!gameState || gameState.phase !== "rolling" || aiBusy) return;
   const player = getCurrentPlayer(gameState);
   if (!player.isAI) {
@@ -2439,6 +2506,7 @@ function openVictoryModal() {
     ? `Led ${first.ev} to ${second.ev} when the polls closed`
     : `Tied at ${first.ev} EV, decided by ${first.p.approval !== second.p.approval ? "public approval" : "campaign cash"}`;
 
+  const summary=gameState.summary;
   const wStats = winner?.stats || {};
   const runnerUp = standings.find((s) => s.p.id !== winner?.id && getPersonality(s.p))?.p;
   const lastWord = getPersonality(winner) ? renderQuote(winner, getLine(winner, "win")) : runnerUp ? renderQuote(runnerUp, getLine(runnerUp, "concede")) : "";
@@ -2449,11 +2517,15 @@ function openVictoryModal() {
     body: `
       <div class="victory-box">
         <div class="trophy">🏆</div>
-        <h2>${escapeHtml(winner?.name || "")} ${winner?.name === "You" ? "Win" : "Wins"} the Presidency!</h2>
+        <h2>${escapeHtml(winner?.name || "")} ${winner?.name === "You" ? "Win" : "Wins"} · ${escapeHtml(summary.title)}!</h2>
         <p><strong>${howWon}</strong></p>
         <p>${winner?.careerIcon} ${winner?.careerName} • Final cash: ${formatMoney(winner?.cash || 0)} • ${gameState.round} rounds</p>
         ${lastWord||'<blockquote>“Tomorrow we get to work. Tonight we thank everyone who brought us here.”</blockquote>'}
         <details><summary>Campaign timeline</summary>${gameState.calls.map(c=>`<p>Round ${c.round} · ${STATES[c.code].name} → ${escapeHtml(getPlayerById(gameState,c.id).name)}</p>`).join('')}</details>
+        ${summary.warning||''}${table(summary.series)}
+        ${summary.badges.length?`<div class="ladder">${summary.badges.map(b=>`<span>★ ${escapeHtml(b)}</span>`).join("")}</div>`:""}
+        ${(gameState.withdrawn||[]).map(p=>`<small>${escapeHtml(p.name)} withdrew with ${p.finalVotes} EV</small>`).join("")}
+        <button class="btn btn-primary" id="save-result">Download election map ↓</button>
         ${renderEvChartSVG(gameState)}
         ${[["debatesWon","🎤 Best debater"],["tradesCompleted","🤝 Top negotiator"],["statesCaptured","🗺️ Most state captures"],["contestsWon","⚔️ Most contests won"]].map(([key,title])=>{
           const best = Math.max(...gameState.players.map(p=>p.stats?.[key] || 0));
@@ -2485,9 +2557,15 @@ function openVictoryModal() {
       </div>
     `,
     buttons: [
-      { label: "Play Again", cls: "btn-primary", onClick: menu },
+      ...(summary.next?[{label:'Career progress',cls:'btn-primary',onClick:()=>careerMenu(summary.next)}]:[]),
+      ...(summary.series?.played<3?[{label:'Next heat',cls:'btn-primary',onClick:()=>{
+        setupPlayers=structuredClone(summary.series.seats);
+        setupOptions={...gameState.options,series:summary.series,seed:gameState.options.seed?gameState.options.seed+'-'+summary.series.played:''};
+        startGame();
+      }}]:[]),
+      { label: "Main menu", cls: "btn-primary", onClick: menu },
       { label: "View Final Board", cls: "btn-navy" },
-    ],
+    ],onMount:el=>el.querySelector("#save-result").onclick=()=>download(summary),
   });
 }
 
@@ -2496,6 +2574,10 @@ function openRulesModal() {
     title: "Campaign: The Game — Rulebook",
     wide: true,
     body: `
+      <details><summary>Advanced rules and career progression</summary>
+      <p>Choose Advanced under Custom Campaign. Visit Staff &amp; travel before rolling to hire up to three staff. Payroll is due at the start of each round. If funds run short, the newest hire leaves first.</p>
+      <p>Choose one of five answers in a 30-second debate. High scores earn five approval. Investigations resolve two rounds later. The event deck rotates every five rounds. Visit Election Central for a forecast or the Wire for recent plays.</p>
+      <p>Career races use electoral votes as a support score. Each victory advances you one office. A loss lets you retry. Twenty percent of remaining cash carries forward up to $500M, along with relationships and scandals. Tournament and Marathon rank three games by wins, then votes.</p></details>
       <div style="font-size:13.5px;line-height:1.55">
         <p><strong>Goal:</strong> Be the first candidate to secure <strong>270 Electoral Votes</strong> (or <strong>${BLITZ_TARGET} EV</strong> in Blitz mode) across 50 states + D.C. (538 EV total). Even with $1 left, hitting the target wins immediately!</p>
         <p><strong>Election Day:</strong> If nobody hits the target, the polls close after the last round (60 in Standard, 45 in Blitz, or whatever you pick at setup). The candidate with the most Electoral Votes wins. Ties go to the higher Public Approval, then the most cash. Election Night then calls the states one by one.</p>
@@ -2629,7 +2711,8 @@ function openHQ() {
   function action(label, disabled, apply) {
     return {label, disabled, onClick: () => {
       apply();
-      p.hqTurn = gameState.turnCount;
+      if(p.team?.includes('manager')&&gameState.round%5===0&&p.extraHQ!==gameState.round)p.extraHQ=gameState.round;
+      else p.hqTurn = gameState.turnCount;
       addLog(gameState, p.name + " • " + label);
       persist();
       renderGame();
@@ -2639,7 +2722,7 @@ function openHQ() {
   const buttons = [
     action(name + (waiting ? " · round " + p.powerReady : " · free"), waiting, () => usePower(gameState,p)),
     action("TV ads · $100M for +3 Approval", p.cash < 100, () => {p.cash -= 100; p.approval += 3;}),
-    action("Fundraiser · +$100M for −2 Approval", false, () => {p.cash += 100; p.approval -= 2;})
+    action("Fundraiser · +$"+(p.team?.includes("finance")?120:100)+"M for −2 Approval", false, () => {p.cash += p.team?.includes("finance")?120:100; p.approval -= 2;})
   ];
   if(!p.pledge) for(const pledge of ['Heartland','Big Tent', ...(!p.builtHQ?['Grassroots']:[])]){
     buttons.push(action('Promise · '+pledge,false,()=>p.pledge=pledge));
@@ -2650,7 +2733,7 @@ function openHQ() {
   if (!p.editionEvent && gameState.options.year===2024){
     buttons.push(action("Small-dollar livestream · +$75M",false,()=>{p.editionEvent=true;p.cash+=75}));
   }
-  if (!p.donorDecision) {
+  if (!p.donorDecision && gameState.options.format!=="grassroots") {
     const decide = (cash, approval, secret=false) => {
       p.donorDecision = true;
       p.cash += cash;
@@ -2665,20 +2748,20 @@ function openHQ() {
   showModal({title:"Campaign HQ",body:`<p>Choose one action per turn. You have ${formatMoney(p.cash)} and ${p.approval} Approval.</p>
     <p><b>${name}</b> · ${benefit}. Recharges every five rounds.</p>
     <p>${p.pledge?p.pledge+(p.fulfilled?' · fulfilled':p.builtHQ&&p.pledge==='Grassroots'?' · missed':' · in progress'):'Make one promise'} · Hold five Midwest states (Heartland) or one in each region (Big Tent), or win ten states before building an HQ (Grassroots) for $150M.</p>
-    ${p.donorDecision ? "" : "<p><b>A controversial donor calls.</b> You can answer once per campaign. A private donation has a 50% chance of leaking in three rounds, costing 5 Approval.</p>"}`,buttons});
+    ${p.donorDecision||gameState.options.format==="grassroots" ? "" : "<p><b>A controversial donor calls.</b> You can answer once per campaign. A private donation has a 50% chance of leaking in three rounds, costing 5 Approval.</p>"}`,buttons});
 }
 
 function chooseTravel(player, sum, move) {
-  if (!player.planTravel) return move(sum);
+  if (gameState.options.format==="grassroots"||(!player.planTravel&&!player.transport)) return move(sum);
   delete player.planTravel;
-  const buttons = [sum, sum - 1, sum + 1].map(steps => {
+  const buttons = [sum, sum - 1, sum + 1,...(player.transport>=2?[sum-2,sum+2]:[])].filter(n=>n>0).map(steps => {
     const fork = forkAhead(player, steps);
     const routes = fork ? getRouteOptions(player, fork) : [null];
     const destinations = routes.map(route => {
       const routes = route ? {...player.routes, [fork.id]:route.id} : player.routes;
       return BOARD_TILES[tileAfter({...player,routes},steps)].fullName;
     });
-    const cost = steps === sum ? 0 : 50;
+    const cost = steps === sum||player.transport ? 0 : 50;
     return {label:steps + " stops · " + destinations.join(" / ") + (cost ? " · $50M" : " · free"),
       disabled:player.cash < cost, onClick:()=>{
         player.cash -= cost;
@@ -2686,5 +2769,19 @@ function chooseTravel(player, sum, move) {
         move(steps);
       }};
   });
-  showModal({title:"Plan your trip", body:`You rolled ${sum}. Pay for a charter to move one extra stop or one fewer. Doubles still count.`,dismissible:false,buttons});
+  const direct=player.transport===3&&!player.firstLap&&(player.flightReady||0)<=gameState.round;
+  if(direct)buttons.push({label:"Direct flight",onClick:()=>showModal({title:"Select a destination",dismissible:false,body:'<p class="flights4">No lap income on direct flights.</p>',wide:true,buttons:BOARD_TILES.flatMap((t,i)=>t.propertyId&&i!==player.position?[{label:t.fullName,onClick:()=>{
+    player.flightReady=gameState.round+5;
+    const currentGame=gameState;
+    uiState.moving=true;
+    renderGame();
+    flight(gameState,player,i,()=>{
+      if(currentGame!==gameState)return;
+      uiState.moving=false;
+      player.position=i;
+      renderGame();
+      move(0);
+    });
+  }}]:[])})});
+  showModal({title:"Plan your trip", body:`You rolled ${sum}. ${player.transport?'Flight adjustments are free.':'Pay $50M for a charter.'} Doubles still count.`,dismissible:false,buttons});
 }

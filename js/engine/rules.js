@@ -1,3 +1,4 @@
+import {payroll} from './advanced.js'
 import {random} from "../random.js";
 // Core game rules and mutations (pure state transitions)
 
@@ -249,6 +250,7 @@ export function sellStructure(state, playerId, propertyId) {
 }
 
 export function canBuildOnProperty(state, playerId, propertyId) {
+  if(state.options.format==="grassroots")return {ok:false,reason:"No buildings in Grassroots."};
   const player = getPlayerById(state, playerId);
   const prop = PROPERTY_MAP[propertyId];
   const slot = state.ownership[propertyId];
@@ -297,6 +299,7 @@ export function buildStructure(state, playerId, propertyId) {
 }
 
 export function upgradeNetworking(state, playerId) {
+  if (state.options.format === "grassroots") return {ok:false,reason:"No paid upgrades in Grassroots."};
   const player = getPlayerById(state, playerId);
   if (!player) return { ok: false, reason: "Invalid player." };
   if (player.laps < 1) {
@@ -414,7 +417,7 @@ export function applyInstantCardEffect(state, player, effect) {
   }
   if (effect.moveToCorner === "donor") {
     jumpTo(state, player, CORNER_INDICES.donor);
-    const pot = state.donorBallPot;
+    const pot = state.options.format==="grassroots"?25:state.donorBallPot;
     player.cash += pot;
     state.donorBallPot = 200;
     addLog(state, `🎉 ${player.name} ${verb(player, "flies", "fly")} to the Donor Ball and ${verb(player, "collects", "collect")} ${formatMoney(pot)}! Pot replenished to $200M.`, "money");
@@ -498,14 +501,14 @@ export function resolveLanding(state, player) {
   const tile = BOARD_TILES[player.position];
   if (tile.type === "corner") {
     if (tile.corner === "donor") {
-      const pot = state.donorBallPot;
+      const pot = state.options.format==="grassroots"?25:state.donorBallPot;
       player.cash += pot;
       state.donorBallPot = 200;
       addLog(state, `🎉 ${player.name} ${verb(player, "lands", "land")} on DONOR BALL and ${verb(player, "collects", "collect")} ${formatMoney(pot)}! Banker refills pot to $200M.`, "money");
       return { kind: "info", title: "Donor Ball!", text: `You collected ${formatMoney(pot)} from the Donor Ball pile! Banker replenishes it with $200M.` };
     }
     if (tile.corner === "audit") {
-      const fee = player.approval >= 5 ? 40 : player.approval >= 0 ? 70 : 100;
+      const fee = (player.approval >= 5 ? 40 : player.approval >= 0 ? 70 : 100) * (player.team?.includes("counsel") ? .5 : 1);
       return {
         kind: "audit",
         title: "FEC Audit",
@@ -606,6 +609,8 @@ export function advanceTurn(state) {
       return;
     }
     state.round += 1;
+    payroll(state);
+    if(state.phase==="ended")return;
     if (state.round === 4 && state.options.mode === "blitz") {
       for (const p of state.players) p.firstLap = false;
       addLog(state, "Blitz • Nationwide campaigning is open!", "state_win");
