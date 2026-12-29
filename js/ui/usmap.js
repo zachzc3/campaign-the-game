@@ -1,3 +1,4 @@
+import { votes } from "../data/table.js";
 // Real geographic U.S. Electoral College SVG Map (50 states + D.C.)
 // Uses Albers USA projection paths with split-color gradients for partially owned states
 // and clean right-side clickable pills for compact East Coast jurisdictions.
@@ -33,7 +34,7 @@ export function renderUSMapSVG(state, interactive = true) {
       stroke = "#0f172a";
       strokeWidth = 1.3;
       labelFill = "#ffffff";
-      statusLabel = `Won by ${p.name}`;
+      statusLabel = `${state.options?.tabletop?votes(state,code)+" EV secured by":"Won by"} ${p.name}`;
     } else if (ownedCount > 0) {
       // Build a sharp horizontal split-color linearGradient showing exact share of endorsements!
       const gradId = `sg_${code}`;
@@ -69,7 +70,7 @@ export function renderUSMapSVG(state, interactive = true) {
     if (pos && !isCallout) {
       labels.push(
         `<g class="us-label" data-label="${code}" pointer-events="none">
-          <text x="${pos[0]}" y="${pos[1]}" text-anchor="middle" font-size="${st.ev >= 20 ? 12 : 10}" font-weight="800" fill="${labelFill}" stroke="${labelFill === "#ffffff" ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.65)"}" stroke-width="2" paint-order="stroke">${code} ${st.ev}</text>
+          <text x="${pos[0]}" y="${pos[1]}" text-anchor="middle" font-size="${st.ev >= 20 ? 12 : 10}" font-weight="800" fill="${labelFill}" stroke="${labelFill === "#ffffff" ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.65)"}" stroke-width="2" paint-order="stroke">${code} ${state.options?.tabletop && ownedCount ? votes(state,code) : st.ev}</text>
         </g>`
       );
     }
@@ -96,7 +97,7 @@ export function renderUSMapSVG(state, interactive = true) {
     return `
       <g class="us-state-callout ${interactive ? "interactive" : ""} ${getStoryIn(state, code) ? "in-news" : ""}" data-state="${code}">
         <rect x="${x}" y="${y}" width="54" height="20" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1.2"></rect>
-        <text x="${x + 27}" y="${y + 13.5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${textFill}" stroke="${textFill === "#ffffff" ? "rgba(0,0,0,0.28)" : "rgba(255,255,255,0.65)"}" stroke-width="1.8" paint-order="stroke">${code} ${st.ev}</text>
+        <text x="${x + 27}" y="${y + 13.5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${textFill}" stroke="${textFill === "#ffffff" ? "rgba(0,0,0,0.28)" : "rgba(255,255,255,0.65)"}" stroke-width="1.8" paint-order="stroke">${code} ${state.options?.tabletop && ownedCount ? votes(state,code) : st.ev}</text>
         <title>${st.name} (${st.ev} EV) — ${ownedCount}/${props.length} props</title>
       </g>
     `;

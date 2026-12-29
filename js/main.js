@@ -1,3 +1,6 @@
+import {selectBoard} from './data/table.js'
+import {campaignDie,botMove,upgrades,invest,airfields} from './engine/table.js'
+import {bindTable,stop,junction,rulebook} from './ui/table.js'
 import {configure,begin,formats,races,news} from './engine/advanced.js'
 import {flight,polls,office,debate,localEvent,investigation} from './ui/advanced.js'
 import {career,ladder,library,download,table,archive} from './library.js'
@@ -151,6 +154,7 @@ function menu(){
   if(document.querySelector(".room"))return location.reload();
   closeModal();
   gameState=null;
+  selectBoard(false);
   edition();
   appEl.innerHTML=cover(hasSavedGame());
   const button=(id,fn)=>appEl.querySelector('#'+id)?.addEventListener('click',fn);
@@ -192,8 +196,8 @@ function quick(guided){
 function lesson(i){
   const [title,text,label]=lessons[i];
   if(i===2){
-    const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Maryland (10 EV) and buy Miami. Florida’s two other offices are still open. What is your new vote total?</p>${retry?'<p>Florida awards its 29 votes only after all three offices are filled. Try again.</p>':''}`,buttons:[
-      {label:'10 EV',cls:'btn-primary',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,onClick:()=>lesson(3)}]})},
+    const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Maryland (10 EV) and buy Florida’s first level (8 EV). What is your new vote total?</p>${retry?'<p>Only the first 8 of 29 votes count immediately. Try again.</p>':''}`,buttons:[
+      {label:'18 EV',cls:'btn-primary',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,onClick:()=>lesson(3)}]})},
       {label:'39 EV',onClick:()=>quiz(true)}]});
     return quiz();
   }
@@ -263,6 +267,12 @@ function renderSetup() {
   appEl.innerHTML = renderSetupScreen(setupPlayers, setupOptions, savedMeta, uiState);
 
   document.querySelector('#homeMenu').onclick=menu;
+  document.querySelector('#board5').onchange=ev=>{setupOptions.tabletop=ev.target.value==='table';renderSetup()};
+  const die=document.querySelector('#gold5');
+  if(die)die.onchange=()=>setupOptions.gold=die.checked;
+  if(setupOptions.tabletop!==false){
+    for(const id of ['opt-swing','opt-home'])document.getElementById(id)?.closest('.opt-group')?.setAttribute('hidden','');
+  }
   document.querySelector('#complexity').onchange=e=>{
     setupOptions.advanced=e.target.selectedIndex===1;
     setupOptions.format='classic';
@@ -291,6 +301,7 @@ function renderSetup() {
     const saved = loadGameState();
     if (saved) {
       gameState = saved;
+      selectBoard(saved.options.tabletop);
       edition(saved.options.year);
       useStream(saved.options);
       lastQuipTurn = -9;
@@ -318,7 +329,7 @@ function renderSetup() {
   appEl.querySelectorAll("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const preset = btn.dataset.preset;
-      const {year,seed,format,era,advanced}=setupOptions;
+      const {year,seed,format,era,advanced,tabletop,gold}=setupOptions;
       uiState.activePreset = preset;
       const disabledCards = setupOptions.disabledCards;
       if (preset === "classic") {
@@ -351,7 +362,7 @@ function renderSetup() {
           disabledCards,
         };
       }
-      Object.assign(setupOptions,{year,seed,format,era,advanced});
+      Object.assign(setupOptions,{year,seed,format,era,advanced,tabletop,gold});
       renderSetup();
     });
   });
@@ -470,6 +481,8 @@ function startGame() {
   if(hasSavedGame()&&!confirm("Replace the saved campaign?"))return;
   clearSavedGame();
   const options=configure(structuredClone(setupOptions));
+  options.tabletop??=true;
+  uiState.zoom=false;
   if(options.advanced){
     options.era??=2016;
     options.year=({2020:2016,2028:2024})[options.era]||options.era;
@@ -530,6 +543,12 @@ function renderGame() {
   track(gameState);
   uiState.seenCalls=gameState.calls.length;
   appEl.innerHTML = renderGameShell(gameState, uiState);
+  if(gameState.options.tabletop){
+    bindTable(gameState,uiState,showModal,()=>{
+      persist();renderGame();
+      if(gameState.phase==='ended')openElectionNight();
+    });
+  }
   if(gameState.options.advanced){
     const player=getCurrentPlayer(gameState);
     const central=document.querySelector('#central');
@@ -820,10 +839,16 @@ function followPlayer() {
   const tile = appEl.querySelector(".tile.active-pos");
   if (!tile || wrap.scrollWidth <= wrap.clientWidth) return;
   const offset = tile.getBoundingClientRect().left - wrap.getBoundingClientRect().left + wrap.scrollLeft;
+  if(wrap.classList.contains("wood5") && wrap.clientHeight) wrap.scrollTop += tile.getBoundingClientRect().top-wrap.getBoundingClientRect().top-(wrap.clientHeight-tile.offsetHeight)/2;
   wrap.scrollLeft = offset - (wrap.clientWidth - tile.offsetWidth) / 2;
 }
 
 function getTileHelp(tile) {
+  if(gameState.options.tabletop){
+    if(tile.type==='airport')return 'Fly to any other airport for $100M, $75M, $50M or free with the presidential jet.';
+    if(tile.type==='news')return 'Draw a Breaking News card. Your finances or approval may change.';
+    if(tile.type==='corner')return rulebook;
+  }
   if (tile.type === "corner") {
     if (tile.corner === "fec") return `FEC Quarter. Collect Networking income (${formatMoney(NETWORKING_INCOME[0])} to ${formatMoney(NETWORKING_INCOME.at(-1))}). Build on any complete set.`;
     if (tile.corner === "donor") return "Donor Ball! Collect the entire pot; banker refills it to $200M.";
@@ -839,6 +864,7 @@ function getTileHelp(tile) {
 // ==================== FORKS ====================
 // Ask for a route if this roll passes a fork with a real choice, then carry on
 function withRoute(player, steps, onReady) {
+  if(gameState.options.tabletop)return junction(gameState,player,steps,showModal,()=>onReady());
   const fork = forkAhead(player, steps);
   if (!fork) return onReady();
   const options = getRouteOptions(player, fork);
@@ -1266,6 +1292,7 @@ function onHumanRoll() {
   const isDoubles = d1 === d2;
   gameState.lastDice = [d1, d2];
   gameState.lastRollSum = sum;
+  campaignDie(gameState,player);
   uiState.diceRolling = true;
   playDice();
   renderGame();
@@ -1328,6 +1355,7 @@ function onHumanRoll() {
 }
 
 function presentLandingModal(player, landing, onDone) {
+  if(gameState.options.tabletop&&stop(gameState,player,landing,showModal,onDone))return;
   if (landing.kind === "info") {
     if (landing.nonBlocking) {
       showToast(landing.text);
@@ -1389,7 +1417,7 @@ function presentLandingModal(player, landing, onDone) {
             toastRivalWin(res, landing.prop);
             if (res.gainedEV > 0) {
               playStateWin();
-              showToast(`⭐ ${player.name} won ${STATES[landing.prop.state].name} (+${STATES[landing.prop.state].ev} EV)${res.byTiebreaker ? " via Governor tiebreaker" : ""}!`, true);
+              showToast(`⭐ ${player.name} won ${STATES[landing.prop.state].name} (+${res.gainedEV} EV)${res.byTiebreaker ? " via Governor tiebreaker" : ""}!`, true);
             } else {
               playCash();
             }
@@ -1934,6 +1962,7 @@ function runOneAIRoll(player) {
   const isDoubles = d1 === d2;
   gameState.lastDice = [d1, d2];
   gameState.lastRollSum = sum;
+  campaignDie(gameState,player);
 
   if (player.inJail) {
     if (isDoubles) {
@@ -1965,9 +1994,13 @@ function runOneAIRoll(player) {
 
   const fork = forkAhead(player, sum);
   if (fork) chooseRoute(gameState, player, fork, aiChooseRoute(gameState, player, fork, sum));
-  movePlayerBy(gameState, player, sum);
+  movePlayerBy(gameState, player, gameState.options.tabletop?botMove(gameState,player,sum):sum);
 
   const landing = resolveLanding(gameState, player);
+  if(landing.kind==='airport'&&gameState.options.format!=='grassroots'&&player.cash>400&&random()<.5){
+    const ports=airfields(player),port=ports[Math.floor(random()*ports.length)];
+    player.position=port.index;player.cash-=port.cost;
+  }
   let recap = `${player.name} rolled ${sum} → ${BOARD_TILES[player.position].label}`;
 
   if (landing.kind === "buy_property") {
@@ -1975,7 +2008,7 @@ function runOneAIRoll(player) {
       const res = buyProperty(gameState, player.id, landing.propertyId);
       recap = `${player.name} bought ${landing.prop.shortName} (${formatMoney(getPurchasePrice(gameState, player, landing.propertyId))})`;
       toastRivalWin(res, landing.prop);
-      if (res.gainedEV > 0) showToast(`⭐ ${player.name} captured ${STATES[landing.prop.state].name} (+${STATES[landing.prop.state].ev} EV)!`, true);
+      if (res.gainedEV > 0) showToast(`⭐ ${player.name} captured ${STATES[landing.prop.state].name} (+${res.gainedEV} EV)!`, true);
       if (res.gainedEV > 0) say(player, "stateWin", { state: STATES[landing.prop.state].name });
     } else if (gameState.options?.auctions) {
       return auctionAfterBotPass(player, landing.propertyId, (summary) => finishBotRoll(player, isDoubles, summary));
@@ -2050,6 +2083,12 @@ function finishBotRoll(player, isDoubles, recap) {
     return openElectionNight();
   }
 
+  if(gameState.options.tabletop){
+    const pick=upgrades(gameState,player).find(x=>x.cost+120<player.cash);
+    if(pick&&invest(gameState,player,pick.prop.id)&&gameState.phase==='ended'){
+      persist();renderGame();return openElectionNight();
+    }
+  }
   aiDoPostMoveActions(gameState, player);
 
   // Trades and turn hand-off run after any contest result has been shown
@@ -2570,6 +2609,9 @@ function openVictoryModal() {
 }
 
 function openRulesModal() {
+  if(gameState?.options.tabletop||(!gameState&&setupOptions.tabletop!==false)){
+    return showModal({title:"Tabletop · Rulebook",body:rulebook+"<p>Win by reaching the target or leading on Election Day. Ties go to higher approval, then more cash. Buy endorsements, trade, contest rival states and build on complete coalitions.</p><p>In Advanced play hire staff, take part in timed debates and resolve investigations. Use the Wire to review events.</p>"});
+  }
   showModal({
     title: "Campaign: The Game — Rulebook",
     wide: true,
@@ -2625,7 +2667,11 @@ function openRulesModal() {
 function showModal({ title, body, buttons = [], wide = false, dismissible = true, backdropCls = "", onDismiss = null, onMount }) {
   closeModal();
   const backdrop = document.createElement("div");
-  if(/LEAK:|OCTOBER SURPRISE:/.test(title))body='<div class="dispatch">'+(/LEAK:/.test(title)?'THE DAILY WIRE':'OCTOBER • SPECIAL REPORT')+'</div>'+body;
+  if(gameState?.options.tabletop&&/LEAK:|OCTOBER SURPRISE:|SPECIAL ABILITY:|Breaking News ·/.test(title)){
+    const deck=title.includes('LEAK:')?'leak':title.includes('OCTOBER')?'october':title.includes('SPECIAL')?'special':'news';
+    title=title.replace('LEAK:','SCANDAL ·').replace('SPECIAL ABILITY:','POLITICAL INFLUENCE ·');
+    body='<div class="draw5 '+deck+'">★ &nbsp; '+title+'</div>'+body;
+  }else if(/LEAK:|OCTOBER SURPRISE:/.test(title))body='<div class="dispatch">'+(/LEAK:/.test(title)?'THE DAILY WIRE':'OCTOBER • SPECIAL REPORT')+'</div>'+body;
   backdrop.className = `modal-backdrop ${backdropCls}`.trim();
   backdrop.innerHTML = `
     <div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true">
@@ -2752,16 +2798,17 @@ function openHQ() {
 }
 
 function chooseTravel(player, sum, move) {
-  if (gameState.options.format==="grassroots"||(!player.planTravel&&!player.transport)) return move(sum);
+  const charter=gameState.options.tabletop&&gameState.goldFace==='Charter';
+  if(!charter&&(gameState.options.format==="grassroots"||(!player.planTravel&&!player.transport)))return move(sum);
   delete player.planTravel;
-  const buttons = [sum, sum - 1, sum + 1,...(player.transport>=2?[sum-2,sum+2]:[])].filter(n=>n>0).map(steps => {
+  const buttons = [sum, sum - 1, sum + 1,...(charter||player.transport>=2?[sum-2,sum+2]:[]),...(charter?[sum-3,sum+3]:[])].filter(n=>n>0).map(steps => {
     const fork = forkAhead(player, steps);
     const routes = fork ? getRouteOptions(player, fork) : [null];
     const destinations = routes.map(route => {
       const routes = route ? {...player.routes, [fork.id]:route.id} : player.routes;
       return BOARD_TILES[tileAfter({...player,routes},steps)].fullName;
     });
-    const cost = steps === sum||player.transport ? 0 : 50;
+    const cost = steps === sum||player.transport||charter ? 0 : 50;
     return {label:steps + " stops · " + destinations.join(" / ") + (cost ? " · $50M" : " · free"),
       disabled:player.cash < cost, onClick:()=>{
         player.cash -= cost;
@@ -2783,5 +2830,5 @@ function chooseTravel(player, sum, move) {
       move(0);
     });
   }}]:[])})});
-  showModal({title:"Plan your trip", body:`You rolled ${sum}. ${player.transport?'Flight adjustments are free.':'Pay $50M for a charter.'} Doubles still count.`,dismissible:false,buttons});
+  showModal({title:"Plan your trip", body:`You rolled ${sum}. ${charter||player.transport?'Flight adjustments are free.':'Pay $50M for a charter.'} Doubles still count.`,dismissible:false,buttons});
 }

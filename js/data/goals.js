@@ -1,3 +1,4 @@
+
 // Secret goals: side missions that pay cash and approval when finished.
 // progress() returns how far along a player is, and `need` finishes the goal.
 // Goals with a `stat` count only what happens after the goal was picked.
@@ -9,7 +10,7 @@ import { STATES } from "./states.js";
 export const GOAL_APPROVAL = 2;
 export const GOAL_SWAP_COST = 50;
 
-const isGiant = (code) => STATES[code].propsRequired > 1;
+const isGiant = (code) => ["CA","TX","FL","NY","PA","IL"].includes(code);
 const isSmall = (code) => STATES[code].ev <= 5;
 
 export const GOALS = [

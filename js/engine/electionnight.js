@@ -1,3 +1,4 @@
+import {votes} from '../data/table.js'
 import { REGION_OF, REGIONS } from "../data/regions.js";
 // Works out the order states are called on Election Night (pure, no DOM)
 
@@ -13,7 +14,7 @@ export function planElectionNight(state) {
   for (const p of state.players) {
     totals[p.id] = 0;
     remaining[p.id] = calculatePlayerEV(state, p.id)
-      .statesWon.map((code) => ({ code, ev: STATES[code].ev, playerId: p.id }))
+      .statesWon.map((code) => ({ code, ev: votes(state,code), playerId: p.id }))
       .sort((a, b) => a.ev - b.ev);
     remaining[p.id].forEach((s) => claimed.add(s.code));
   }

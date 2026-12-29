@@ -1,3 +1,4 @@
+import {selectBoard,votes} from '../data/table.js'
 import {random} from "../random.js";
 // Game state factory, persistence, and pure query helpers
 
@@ -79,6 +80,8 @@ export function formatMoney(millions) {
 
 export function createGameState(playerConfigs, rawOptions = {}) {
   const options = { ...DEFAULT_OPTIONS, ...rawOptions };
+  selectBoard(options.tabletop);
+  if(options.tabletop){options.swingStates=false;options.openNation=true}
   if (options.mode === "blitz") {
     options.targetEV = rawOptions.targetEV || BLITZ_TARGET;
     if (rawOptions.startingPropsPerPlayer === undefined) {
@@ -102,6 +105,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
     usedNames.add(name);
     return {
       id: `p${idx}`,
+      direction:options.tabletop?1:0,
       index: idx,
       name,
       isAI: Boolean(cfg.isAI),
@@ -119,7 +123,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
       cash: 1500 + (career.extraCash || 0), // $1.5B Super PAC + career bonus
       networking: career.networking,
       approval: career.approval,
-      position: 0,
+      position: options.tabletop?16:0,
       laps: 0,
       homeState: null,
       homeRegion: null,
@@ -300,6 +304,7 @@ export function recordEvSnapshot(state) {
 }
 
 export function addLog(state, message, category = "info") {
+  if(state.options.tabletop)message=message.replaceAll('Federal Detention','Congressional Investigation').replaceAll('Jail','Investigation').replaceAll('FEC Quarter','Campaign HQ').replaceAll('Donor Ball','Donor Gala')
   state.logs.unshift({
     id: `${Date.now()}_${random().toString(36).slice(2, 6)}`,
     round: state.round,
@@ -401,7 +406,7 @@ export function calculatePlayerEV(state, playerId) {
   const statesWon = [];
   for (const [code, st] of Object.entries(STATES)) {
     if (getStateControl(state, code) === playerId) {
-      ev += st.ev;
+      ev += votes(state,code);
       statesWon.push(code);
     }
   }
@@ -414,6 +419,7 @@ export function getPropertyRent(state, propertyId) {
   if (!slot || !slot.ownerId || slot.mortgaged) return 0;
   const level = slot.hasHQ ? 5 : slot.centers;
   let rent = prop.rents[level];
+  if(state.options.tabletop&&ownsFullSet(state,slot.ownerId,prop.setId))rent=Math.round(rent*1.25);
   if (slot.militaryBase) {
     rent = Math.round(rent * 1.1);
   }
@@ -465,6 +471,7 @@ export function getBuildCost(state, playerId, propertyId, isHQ = false) {
   if (player?.vpDiscountBuild) {
     cost = Math.round(cost * 0.8); // only in saves from before conventions
   }
+  if(state.options.tabletop&&ownsFullSet(state,playerId,prop.setId))cost*=.8;
   return Math.round(cost * mateEffect(player, "build", 1) * (player.team?.includes("field") ? 0.8 : 1));
 }
 
@@ -542,7 +549,7 @@ export function getRegionStandings(state) {
     const totals = Object.fromEntries(state.players.map((p) => [p.id, 0]));
     for (const code of region.states) {
       const control = getStateControl(state, code);
-      if (control in totals) totals[control] += STATES[code].ev;
+      if (control in totals) totals[control] += votes(state,code);
     }
     const [first, second] = Object.entries(totals).sort((a, b) => b[1] - a[1]);
     const leaderId = first[1] > 0 && first[1] > (second?.[1] ?? 0) ? first[0] : null;

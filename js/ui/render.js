@@ -1,3 +1,5 @@
+import {gold,tableBoard,hand} from './table.js'
+import {ladder,votes} from '../data/table.js'
 import {formats,races} from '../engine/advanced.js'
 import {piece} from './studio.js'
 import {bar,setup} from './advanced.js'
@@ -394,10 +396,12 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
       <div class="hero">
         <span class="hero-badge">Custom Campaign</span>
         <h1>Campaign: The Game</h1>
-        <p>Court endorsements across all 50 states and Washington D.C. Collect 63 governorships &amp; mayoralties across 25 color sets, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>—or lead the count on Election Day.</p>
+        <p>Court endorsements across all 50 states and Washington D.C. ${setupOptions.tabletop===false?"Collect 63 endorsements across 25 sets":"Build influence across 51 endorsements and 17 coalitions"}, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>—or lead the count on Election Day.</p>
       </div>
 
       <div class="setup-card">
+        <div class="boards5"><label>Board<select id="board5"><option value="table">Tabletop · 64 spaces</option><option value="legacy" ${setupOptions.tabletop===false?'selected':''}>Legacy · 80 spaces</option></select></label>
+        ${setupOptions.tabletop===false?'Original forked routes and 63 offices':`<label><input type="checkbox" id="gold5" ${setupOptions.gold===false?'':'checked'}> Gold Campaign Die</label><small>Nationwide from turn one · 4 airports · 17 coalitions</small>`}</div>
         ${setup(setupOptions)}
         <div class="edition"><button class="btn" id="homeMenu">← Menu</button>
         <label ${setupOptions.advanced?'style="display:none"':""}>Electoral map <select id="year">${[2008,2016,2024].map(y=>`<option ${(setupOptions.year||2016)===y?'selected':''}>${y}</option>`).join('')}</select></label>
@@ -697,7 +701,7 @@ function renderMobileTrailStrip(state, current) {
           ? `<span class="trail-owner muted">Locked</span>`
           : `<span class="trail-owner open">${formatMoney(getPurchasePrice(state, current, prop.id))}</span>`;
       } else {
-        badge = `<span class="trail-owner muted">${tile.type === "corner" ? "Corner" : "Card"}</span>`;
+        badge = `<span class="trail-owner muted">${tile.type === "corner" ? "Corner" : tile.type==="airport"?"Airport":"Card"}</span>`;
       }
       return `
         <button type="button" class="trail-chip ${step === 0 ? "now" : ""}" style="--chip-accent:${accent}" data-tile-index="${idx}">
@@ -776,7 +780,7 @@ export function renderGameShell(state, uiState = {}) {
   // On a human's first lap, fade the open endorsements they can't buy yet
   const lapViewer = !current.isAI ? current : state.players.find((p) => !p.isAI);
 
-  const tiles = BOARD_TILES.map((tile, idx) => {
+  const tiles = state.options.tabletop?[]:BOARD_TILES.map((tile, idx) => {
     const tokens = state.players.filter((p) => p.position === idx);
     const isActivePos = current.position === idx;
 
@@ -860,7 +864,7 @@ export function renderGameShell(state, uiState = {}) {
     if (!state.rolledThisTurn) {
       if (current.inJail) {
         return `
-          <button class="btn btn-crimson btn-sm" data-turn-action="jail-pay" ${current.cash < 50 ? "disabled" : ""}>Bail $50M</button>
+          <button class="btn btn-crimson btn-sm" data-turn-action="jail-pay" ${current.cash < 50 ? "disabled" : ""}>${state.options.tabletop?"Legal fees":"Bail"} $50M</button>
           ${current.pardonCards > 0 ? `<button class="btn btn-emerald btn-sm" data-turn-action="jail-pardon">Pardon (${current.pardonCards})</button>` : ""}
           <button class="btn btn-primary btn-sm" data-turn-action="roll">Roll Doubles</button>
         `;
@@ -903,7 +907,7 @@ export function renderGameShell(state, uiState = {}) {
             ${p.goalsDone?.length ? `<span class="mini-badge goal" title="Finished: ${p.goalsDone.map((id) => GOAL_MAP[id].name).join(", ")}">🎯 ${p.goalsDone.length} goal${p.goalsDone.length > 1 ? "s" : ""} done</span>` : ""}
             ${p.homeState ? `<span class="mini-badge">🏠 ${STATES[p.homeState].name}</span>` : ""}
             ${p.firstLap ? `<span class="mini-badge vp" title="Circle back to ${STATES[p.homeState].name} to unlock nationwide buying and Contests">🔒 Home Loop: ${REGIONS[p.homeRegion].name} only${state.options.mode === "blitz" ? " through round 3" : stopsLeft ? ` (${stopsLeft} stops left)` : ""}</span>` : ""}
-            ${p.inJail ? `<span class="mini-badge jail">JAILED</span>` : ""}
+            ${p.inJail ? `<span class="mini-badge jail">${state.options.tabletop?"UNDER INVESTIGATION":"JAILED"}</span>` : ""}
             ${mate ? `<span class="mini-badge vp" title="${mate.perk} ${mate.drawback}">🤝 ${mate.name}${p.ticket ? ` of ${STATES[p.ticket.homeState].name}` : ""}</span>` : ""}
             ${p.protestCards > 0 ? `<span class="mini-badge">📢 Protest ×${p.protestCards}</span>` : ""}
             ${p.pardonCards > 0 ? `<span class="mini-badge">🪪 Pardon ×${p.pardonCards}</span>` : ""}
@@ -937,6 +941,7 @@ export function renderGameShell(state, uiState = {}) {
     <div class="dice-box" title="${diceStale ? "Your turn — roll the dice" : `Last roll: ${d1} + ${d2}`}">
       <div class="die ${diceRolling ? "rolling" : ""} ${diceStale ? "stale" : ""}">${diceStale ? "?" : d1}</div>
       <div class="die ${diceRolling ? "rolling" : ""} ${diceStale ? "stale" : ""}">${diceStale ? "?" : d2}</div>
+      ${gold(state,diceRolling)}
     </div>`;
 
   return `
@@ -974,9 +979,9 @@ export function renderGameShell(state, uiState = {}) {
       <button type="button" class="mobile-tab ${mobileTab === "wire" ? "active" : ""}" data-mobile-tab="wire">📰 Wire</button>
     </nav>
 
-    <main class="game-layout" data-mobile-tab="${mobileTab}">
+    <main class="game-layout ${state.options.tabletop?"layout5":""}" data-mobile-tab="${mobileTab}">
       <section class="mobile-map-view">
-        ${hintHTML}
+        ${state.options.tabletop?`<div class="ticker5">${escapeHtml(state.goldText||'Choose Board for the full tabletop.')}</div><div class="hand5">${hand(current)}</div><button class="btn btn-primary" data-invest5>State influence</button>`:hintHTML}
         <div class="mobile-map-card">
           ${renderUSMapSVG(state, true)}
         </div>
@@ -985,7 +990,7 @@ export function renderGameShell(state, uiState = {}) {
         ${renderRegionBar(state)}
       </section>
 
-      <div class="board-wrap">
+      ${state.options.tabletop?tableBoard(state,diceBoxHTML,makeTurnActions(true)):`<div class="board-wrap">
         <div class="board-grid">
           ${renderBoardTiles(tiles)}
           <section class="board-center">
@@ -1026,11 +1031,11 @@ export function renderGameShell(state, uiState = {}) {
             </div>
           </section>
         </div>
-      </div>
+      </div>`}
 
       <aside class="sidebar">
         <div class="panel panel-actions">
-          <h3>Campaign Actions</h3>
+          ${state.options.tabletop?`<div class="seat5" style="--stripe:${current.color}"><b>${escapeHtml(current.name)} · ${formatMoney(current.cash)}</b> · ${current.approval} approval<div class="hand5">${hand(current)}</div><button class="btn btn-primary" data-invest5>State influence</button> <button class="btn btn-navy" data-zoom5>Zoom</button></div>`:'<h3>Campaign Actions</h3>'}
           ${!current.isAI && !current.inJail && !state.rolledThisTurn && !uiState.moving && !diceRolling && state.phase === "rolling" && state.options.format!=='grassroots' ? `<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel">${current.transport?"✈ Plan flight · free":"Roll with travel options · ±1 for $50M"}</button>` : ""}
           <div class="quick-actions" style="margin-bottom:6px">
             <button class="btn btn-sm btn-navy" id="path-win" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" ? "disabled" : ""}>Path to ${state.targetEV}</button>
@@ -1094,7 +1099,7 @@ export function renderGameShell(state, uiState = {}) {
       </aside>
     </main>
 
-    <div class="turn-banner mobile-turn-dock" style="border-left-color:${current.color}">
+    <div class="turn-banner mobile-turn-dock ${state.options.tabletop?"dock5":""}" style="border-left-color:${current.color}">
       <div class="turn-who">
         <span class="turn-dot" style="background:${current.color}"></span>
         <div style="min-width:0">
@@ -1191,7 +1196,7 @@ export function renderDeedCard(state, propertyId) {
         <div class="deed-row"><span>Campaign HQ</span><strong>${formatMoney(prop.rents[5])}</strong></div>
         <div class="deed-footer-meta">
           <div class="deed-meta-line">
-            <span>🗺️ <strong>${st.ev} EV</strong> (${st.propsRequired === 1 ? "1 tile wins state" : `${st.propsRequired} tiles in ${st.name}`})</span>
+            <span>${state.options.tabletop?"Influence · "+ladder(prop.state).join(" → ")+" EV":`🗺️ <strong>${st.ev} EV</strong> (${st.propsRequired === 1 ? "1 tile wins state" : `${st.propsRequired} tiles in ${st.name}`})`}</span>
             <span>Center ${formatMoney(prop.centerCost)} • HQ ${formatMoney(prop.hqCost)}</span>
           </div>
           <div class="deed-meta-line" style="color:var(--muted);font-size:11.5px">
@@ -1239,7 +1244,7 @@ export function renderStateInspector(state, stateCode) {
     <p style="margin-top:0;font-size:13.5px">
       <strong>${st.name}</strong> carries <strong>${st.ev} Electoral Votes</strong> and
       ${
-        st.propsRequired > 1 && state.options.swingStates
+        state.options.tabletop ? "has influence levels of "+ladder(st.code).join(" → ")+" EV." : st.propsRequired > 1 && state.options.swingStates
           ? `has <strong>${st.propsRequired} endorsements</strong>. Once all are claimed, whoever holds the most wins it, and the governor breaks ties.`
           : `requires <strong>${st.propsRequired} endorsement${st.propsRequired > 1 ? "s" : ""}</strong> to capture.`
       }

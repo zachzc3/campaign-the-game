@@ -1,3 +1,4 @@
+import {votes} from '../data/table.js'
 import { STATES } from "../data/states.js";
 import { getStateProperties } from "../data/properties.js";
 import { calculatePlayerEV, getStateControl } from "./state.js";
@@ -34,7 +35,7 @@ export function forecast(state, player, prop) {
   const ownership = {...state.ownership, [prop.id]: {ownerId: player.id}};
   const winner = getStateControl({...state, ownership}, prop.state);
   const open = getStateProperties(prop.state).filter(p => !ownership[p.id].ownerId).length;
-  if (winner === player.id) return "+" + STATES[prop.state].ev + " EV now";
+  if (winner === player.id) return "+" + votes(state,prop.state) + " EV now";
   return "0 EV now · " + (open ? open + " open after purchase · " + STATES[prop.state].ev + " EV once filled · " + (state.options.swingStates?"most offices wins":"own all offices") :
     winner === "mixed" ? "split state" : "a rival wins this state");
 }
@@ -50,7 +51,7 @@ export function pathToWin(state, player) {
     const ownership = {...state.ownership};
     for (const p of open) ownership[p.id] = {ownerId:player.id};
     if (getStateControl({...state,ownership}, st.code) !== player.id) return [];
-    return [{...st, count:open.length}];
+    return [{...st,ev:votes(state,st.code), count:open.length}];
   }).sort((a,b) => b.ev/b.count - a.ev/a.count);
   for (const st of options) {
     if (total >= needed) break;

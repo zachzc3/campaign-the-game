@@ -17,7 +17,7 @@ export function edition(year=2016){
 }
 export function cover(saved){
   return `<main class="cover"><section>
-    <div class="seal">★</div><small>THE RACE TO 270 &nbsp; / &nbsp; V4.0</small>
+    <div class="seal">★</div><small>THE RACE TO 270 &nbsp; / &nbsp; TABLETOP 5.0</small>
     <h1>Campaign<span>The Game</span></h1>
     <p>Win endorsements. Flip states. Take the White House.</p>
     ${saved?'<button id="resume">Continue campaign →</button>':''}
@@ -30,11 +30,11 @@ export function cover(saved){
     <small>50 STATES &amp; D.C. &nbsp; ★ &nbsp; 538 ELECTORAL VOTES</small></aside></main>`
 }
 export const lessons=[
- ['On the trail','Roll two dice to move. On your first lap in Classic, buy in your home region. Opening offers are an exception.','Roll 7 →'],
+ ['On the trail','Roll two dice to move. The gold die adds a bonus or news. At corners choose your direction, take a shortcut or fly.','Roll 7 →'],
  ['Win a state','You land in Maryland. Its only endorsement costs $110M and wins all 10 votes in 2016.','Buy Maryland →'],
- ['Build a coalition','You have 10 EV. Miami alone adds zero. Florida awards its 29 votes when all three offices are held. With swing rules, most offices win and the governor breaks ties.','Inspect a rival stop →'],
+ ['Build a coalition','You have 10 EV. Florida adds 8 votes on purchase. Invest to reach 15, 22 and finally 29 votes.','Inspect a rival stop →'],
  ['Pay a charge','Landing on a rival’s office costs cash. A Protest can cancel the charge. Complete a color set to build centers and raise charges.','Reach a debate →'],
- ['Face the voters','Bid campaign funds in debates to boost approval. After your home lap the whole country opens up. Aim for 270 or lead on Election Day.','Start guided campaign →']
+ ['Face the voters','Bid campaign funds in debates to boost approval. The whole country is open from turn one. Aim for 270 or lead on Election Day.','Start guided campaign →']
 ]
 export function portrait(p,x){
   const i=['brawler','showstopper','dealmaker','hometown','builder','bigshot'].indexOf(x.id)

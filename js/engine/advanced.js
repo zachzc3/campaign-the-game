@@ -1,3 +1,4 @@
+import {votes} from '../data/table.js'
 import {STATES} from '../data/states.js'
 import {getStateProperties} from '../data/properties.js'
 import {random} from '../random.js'
@@ -143,12 +144,13 @@ export function forecastRace(s,count=300){
  const open=[]
  for(const [code,st] of Object.entries(STATES)){
    const owner=getStateControl(s,code)
-   if(owner&&owner!=='mixed')continue
+   const remaining=st.ev-(owner&&owner!=='mixed'?votes(s,code):0)
+   if(remaining<=0)continue
    const slots=getStateProperties(code).map(x=>s.ownership[x.id].ownerId)
    const weights=rows.map(({p})=>Math.max(1,10+p.approval*.45+Math.min(5,p.cash/500)+slots.filter(id=>id===p.id).length*9))
    const sum=weights.reduce((a,b)=>a+b)
    const [first,second]=[...weights].sort((a,b)=>b-a)
-   open.push({code,ev:st.ev,weights,sum,gap:(first-second)/sum})
+   open.push({code,ev:remaining,weights,sum,gap:(first-second)/sum})
  }
  for(let i=0;i<count;i++){
    const votes=rows.map(r=>r.ev)

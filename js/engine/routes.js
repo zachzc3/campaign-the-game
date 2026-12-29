@@ -1,3 +1,4 @@
+
 // Moving around the forked board (pure, no logging)
 
 import { BOARD_TILES, FORKS } from "../data/board.js";
@@ -12,6 +13,7 @@ export function getRouteOptions(player, fork) {
 }
 
 export function nextTile(player, index) {
+  if(player.direction)return (index+player.direction+64)%64;
   const fork = FORK_AT[index];
   if (fork) {
     const options = getRouteOptions(player, fork);
@@ -28,6 +30,7 @@ export function tileAfter(player, steps) {
 
 // The fork this roll would travel through, or null. No roll is long enough to reach two.
 export function forkAhead(player, steps) {
+  if(player.direction)return null;
   let index = player.position;
   for (let i = 0; i < steps; i++) {
     if (FORK_AT[index]) return FORK_AT[index];

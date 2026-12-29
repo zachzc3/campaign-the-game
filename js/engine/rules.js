@@ -1,3 +1,5 @@
+import {tableLanding} from './table.js'
+import {votes} from '../data/table.js'
 import {payroll} from './advanced.js'
 import {random} from "../random.js";
 // Core game rules and mutations (pure state transitions)
@@ -98,9 +100,19 @@ export function chooseRoute(state, player, fork, routeId) {
 
 // Move one space forward, following the player's chosen route at forks
 export function stepPlayer(state, player) {
+  if(player.turnAt?.corner===player.position){
+    player.direction=player.turnAt.dir;
+    player.position=(player.position+player.turnAt.offset+64)%64;
+    delete player.turnAt;
+  }
   player.position = nextTile(player, player.position);
   if (player.firstLap && player.position === player.homeIndex) finishFirstLap(state, player);
-  if (player.position === CORNER_INDICES.fec) awardLap(state, player);
+  if(player.direction){
+    player.trailSteps=(player.trailSteps||0)+1
+    if(player.position===CORNER_INDICES.fec&&(!player.laps||player.trailSteps>=32)){
+      player.trailSteps=0;awardLap(state,player)
+    }
+  }else if (player.position === CORNER_INDICES.fec) awardLap(state, player);
 }
 
 export function movePlayerBy(state, player, steps) {
@@ -144,14 +156,14 @@ export function buyProperty(state, playerId, propertyId, customPrice = null) {
     state.lastCapturedState = {
       code: prop.state,
       name: st.name,
-      ev: st.ev,
+      ev: gainedEV,
       playerName: player.name,
       color: player.color,
       timestamp: Date.now(),
     };
     addLog(
       state,
-      `⭐ ${player.name} ${verb(player, "WINS", "WIN")} ${st.name} (+${st.ev} EV)${detail.byTiebreaker ? " via Governor tiebreaker" : ""}! Total: ${after.ev} / ${state.targetEV} EV.`,
+      `⭐ ${player.name} ${verb(player, "WINS", "WIN")} ${st.name} (+${gainedEV} EV)${detail.byTiebreaker ? " via Governor tiebreaker" : ""}! Total: ${after.ev} / ${state.targetEV} EV.`,
       "state_win"
     );
   }
@@ -176,7 +188,7 @@ export function announceStateWin(state, playerId, stateCode, byTiebreaker = fals
   if (winner.stats) winner.stats.statesCaptured += 1;
   addLog(
     state,
-    `⭐ ${winner.name} ${verb(winner, "WINS", "WIN")} ${st.name} (+${st.ev} EV)${byTiebreaker ? " via Governor tiebreaker" : ""}! Total: ${calculatePlayerEV(state, playerId).ev} / ${state.targetEV} EV.`,
+    `⭐ ${winner.name} ${verb(winner, "WINS", "WIN")} ${st.name} (+${votes(state,stateCode)} EV)${byTiebreaker ? " via Governor tiebreaker" : ""}! Total: ${calculatePlayerEV(state, playerId).ev} / ${state.targetEV} EV.`,
     "state_win"
   );
 }
@@ -499,6 +511,10 @@ export function executeTrade(state, fromId, toId, giveProps, receiveProps, cashD
 
 export function resolveLanding(state, player) {
   const tile = BOARD_TILES[player.position];
+  if(state.options.tabletop){
+    const outcome=tableLanding(state,player,tile)
+    if(outcome)return outcome
+  }
   if (tile.type === "corner") {
     if (tile.corner === "donor") {
       const pot = state.options.format==="grassroots"?25:state.donorBallPot;
@@ -516,6 +532,7 @@ export function resolveLanding(state, player) {
         fee,
       };
     }
+    if(tile.corner==='fec'&&state.options.tabletop)return {kind:'info',title:'Campaign Headquarters',text:'Check your income on the Wire. Build on any complete coalition or manage your team.'}
     if (tile.corner === "fec") {
       return { kind: "info", title: "FEC Quarter", text: "You're at headquarters! You may also build on any property set you own." };
     }
@@ -562,6 +579,7 @@ export function resolveLanding(state, player) {
         : "Nobody is paying campaign fees here while the news lasts.";
       return { kind: "info", title: `${prop.name}: No Fee`, text: `${owner.name} holds this endorsement. ${why}` };
     }
+    if(player.shields){player.shields--;return {kind:'info',title:'Protection used',text:'Your campaign avoided a '+formatMoney(rent)+' charge.'}}
     return {
       kind: "pay_rent",
       propertyId: tile.propertyId,

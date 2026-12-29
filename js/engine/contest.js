@@ -1,3 +1,4 @@
+import {ownsFullSet} from './state.js'
 // Contesting a rival's endorsement: spend cash and approval, then settle it with a dice-off
 
 import { MATE_HOME_BONUS } from "../data/careers.js";
@@ -43,7 +44,7 @@ export function getContestBonuses(state, attacker, propertyId) {
     newsEffect(state, code, side, 0);
   return {
     attack: shared(attacker, "attack") + scrutiny,
-    defense: shared(owner, "defense") + (slot.hasHQ ? 5 : slot.centers) + (slot.militaryBase ? 1 : 0) + homeTurf,
+    defense: (state.options.tabletop&&ownsFullSet(state,owner.id,PROPERTY_MAP[propertyId].setId)?1:0)+shared(owner, "defense") + (slot.hasHQ ? 5 : slot.centers) + (slot.militaryBase ? 1 : 0) + homeTurf,
     scrutiny: Boolean(scrutiny),
     homeTurf: Boolean(homeTurf),
   };
