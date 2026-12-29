@@ -49,3 +49,25 @@ export function passesHome(player, target) {
   } while (index !== target);
   return false;
 }
+
+// Spaces forward until this player circles back to their home state during the first lap
+export function stopsUntilHome(player) {
+  if (!player?.firstLap || player.homeIndex === null || player.homeIndex === undefined) return 0;
+  let index = player.position;
+  for (let steps = 1; steps <= BOARD_TILES.length; steps++) {
+    index = nextTile(player, index);
+    if (index === player.homeIndex) return steps;
+  }
+  return 0;
+}
+
+// Next N tile indices along the player's current route (for compact trail strips)
+export function upcomingTiles(player, count = 6) {
+  const out = [];
+  let index = player.position;
+  for (let i = 0; i < count; i++) {
+    index = nextTile(player, index);
+    out.push(index);
+  }
+  return out;
+}

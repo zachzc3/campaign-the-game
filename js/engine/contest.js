@@ -8,9 +8,12 @@ import {
   checkVictory,
   formatMoney,
   getApprovalTier,
+  getFrontrunnerId,
   getPlayerById,
   recordEvSnapshot,
   getStateControl,
+  getStateControlDetail,
+  verb,
 } from "./state.js";
 import { getStoryIn, isMateHome, mateEffect, newsEffect } from "./modifiers.js";
 import { addGrudge, trait } from "./personality.js";
@@ -31,14 +34,16 @@ export function getContestBonuses(state, attacker, propertyId) {
   const slot = state.ownership[propertyId];
   const owner = getPlayerById(state, slot.ownerId);
   const code = PROPERTY_MAP[propertyId].state;
+  const scrutiny = getFrontrunnerId(state) === owner.id && attacker.id !== owner.id ? 1 : 0;
   const shared = (player, side) =>
     getApprovalTier(player.approval).contest +
     mateEffect(player, side, 0) +
     (isMateHome(player, code) ? MATE_HOME_BONUS : 0) +
     newsEffect(state, code, side, 0);
   return {
-    attack: shared(attacker, "attack"),
+    attack: shared(attacker, "attack") + scrutiny,
     defense: shared(owner, "defense") + (slot.hasHQ ? 5 : slot.centers) + (slot.militaryBase ? 1 : 0),
+    scrutiny: Boolean(scrutiny),
   };
 }
 
@@ -132,14 +137,16 @@ export function contestProperty(state, playerId, propertyId) {
   }
   addLog(
     state,
-    `⚔️ ${attacker.name} vs. ${defender.name} for ${prop.name}: ${attackTotal} to ${defenseTotal}. ${won ? `${attacker.name} takes it!` : `${defender.name} holds on.`}`,
+    `⚔️ ${attacker.name} vs. ${defender.name} for ${prop.name}: ${attackTotal} to ${defenseTotal}. ${won ? `${attacker.name} ${verb(attacker, "takes", "take")} it!` : `${defender.name} ${verb(defender, "holds", "hold")} on.`}`,
     "contest"
   );
+  let byTiebreaker = false;
   if (won) {
-    const control = getStateControl(state, prop.state);
-    if (control && control !== "mixed" && control !== controlBefore) {
-      stateWinnerId = control;
-      announceStateWin(state, control, prop.state);
+    const detail = getStateControlDetail(state, prop.state);
+    if (detail.ownerId && detail.ownerId !== "mixed" && detail.ownerId !== controlBefore) {
+      stateWinnerId = detail.ownerId;
+      byTiebreaker = detail.byTiebreaker;
+      announceStateWin(state, detail.ownerId, prop.state, byTiebreaker);
     }
     recordEvSnapshot(state);
     checkVictory(state);
@@ -148,6 +155,6 @@ export function contestProperty(state, playerId, propertyId) {
   addGrudge(defender, attacker.id, Math.round((won ? (stateWinnerId ? 3 : 2) : 1) * trait(defender, "grudge")));
   return {
     ok: true, won, propertyId, attackerId: attacker.id, defenderId: defender.id, cost: check.cost,
-    attackDice, defenseDice, attack, defense, attackTotal, defenseTotal, stateWinnerId,
+    attackDice, defenseDice, attack, defense, attackTotal, defenseTotal, stateWinnerId, byTiebreaker,
   };
 }

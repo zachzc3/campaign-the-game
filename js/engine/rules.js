@@ -31,11 +31,13 @@ import {
   getPurchasePrice,
   getRoundsLeft,
   getStateControl,
+  getStateControlDetail,
   getUnmortgageCost,
   holdElection,
   isOpenTo,
   ownsFullSet,
   recordEvSnapshot,
+  verb,
 } from "./state.js";
 
 export function rollDice() {
@@ -50,7 +52,7 @@ export function payToPot(state, player, amount, reason = "") {
   state.donorBallPot += actual;
   addLog(
     state,
-    `${player.name} pays ${formatMoney(actual)} to the Donor Ball pot${reason ? ` (${reason})` : ""}.`,
+    `${player.name} ${verb(player, "pays", "pay")} ${formatMoney(actual)} to the Donor Ball pot${reason ? ` (${reason})` : ""}.`,
     "money"
   );
   return actual;
@@ -61,13 +63,13 @@ export function sendToJail(state, player, reason = "Indicted!") {
   player.inJail = true;
   player.jailTurns = 0;
   player.doublesStreak = 0;
-  addLog(state, `⚖️ ${player.name} is sent to Federal Detention (${reason}).`, "jail");
+  addLog(state, `⚖️ ${player.name} ${verb(player, "is", "are")} sent to Federal Detention (${reason}).`, "jail");
 }
 
 // The first lap ends when a candidate gets back around to their home state
 function finishFirstLap(state, player) {
   player.firstLap = false;
-  addLog(state, `🏠 ${player.name} is back home in ${STATES[player.homeState].name}. The whole country is open!`, "state_win");
+  addLog(state, `🏠 ${player.name} ${verb(player, "is", "are")} back home in ${STATES[player.homeState].name}. The whole country is open!`, "state_win");
 }
 
 function awardLap(state, player) {
@@ -76,12 +78,12 @@ function awardLap(state, player) {
   const extras = [
     [getRegionIncome(state, player.id), "from regions"],
     [getNewsIncome(state, player.id), "from the news"],
-    [mateEffect(player, "lap", 0), "from your running mate"],
+    [mateEffect(player, "lap", 0), "from running mate"],
   ].filter(([amount]) => amount);
   player.cash += income;
   addLog(
     state,
-    `💵 ${player.name} completes FEC Quarter #${player.laps} and collects ${formatMoney(income)} (Networking Lv.${player.networking}${extras.map(([amount, source]) => `, ${formatMoney(amount)} ${source}`).join("")}).`,
+    `💵 ${player.name} ${verb(player, "completes", "complete")} FEC Payday #${player.laps} and ${verb(player, "collects", "collect")} ${formatMoney(income)} (Networking Lv.${player.networking}${extras.map(([amount, source]) => `, ${formatMoney(amount)} ${source}`).join("")}).`,
     "money"
   );
 }
@@ -89,7 +91,7 @@ function awardLap(state, player) {
 export function chooseRoute(state, player, fork, routeId) {
   player.routes[fork.id] = routeId;
   const route = fork.routes.find((r) => r.id === routeId);
-  addLog(state, `🧭 ${player.name} takes the ${route.name} route.`);
+  addLog(state, `🧭 ${player.name} ${verb(player, "takes", "take")} the ${route.name} route.`);
 }
 
 // Move one space forward, following the player's chosen route at forks
@@ -131,7 +133,8 @@ export function buyProperty(state, playerId, propertyId, customPrice = null) {
 
   const after = calculatePlayerEV(state, playerId);
   const gainedEV = after.ev - prevEV;
-  addLog(state, `🏛️ ${player.name} secures ${prop.name} for ${formatMoney(price)}.`, "property");
+  const detail = getStateControlDetail(state, prop.state);
+  addLog(state, `🏛️ ${player.name} ${verb(player, "secures", "secure")} ${prop.name} for ${formatMoney(price)}.`, "property");
   if (gainedEV > 0) {
     const st = STATES[prop.state];
     if (player.stats) player.stats.statesCaptured += 1;
@@ -145,32 +148,32 @@ export function buyProperty(state, playerId, propertyId, customPrice = null) {
     };
     addLog(
       state,
-      `⭐ ${player.name} WINS ${st.name} (+${st.ev} EV)! Total: ${after.ev} / ${state.targetEV} EV.`,
+      `⭐ ${player.name} ${verb(player, "WINS", "WIN")} ${st.name} (+${st.ev} EV)${detail.byTiebreaker ? " via Governor tiebreaker" : ""}! Total: ${after.ev} / ${state.targetEV} EV.`,
       "state_win"
     );
   }
   // In swing-state games, claiming the last endorsement can hand the state to a rival
   let rivalWinnerId = null;
-  const control = getStateControl(state, prop.state);
+  const control = detail.ownerId;
   if (control !== prevControl && control !== "mixed" && control !== playerId) {
     rivalWinnerId = control;
-    announceStateWin(state, control, prop.state);
+    announceStateWin(state, control, prop.state, detail.byTiebreaker);
   }
   if (ownsFullSet(state, playerId, prop.setId)) {
-    addLog(state, `🎨 ${player.name} now controls the entire ${prop.setId.toUpperCase()} property set!`, "set_win");
+    addLog(state, `🎨 ${player.name} now ${verb(player, "controls", "control")} the entire ${prop.setId.toUpperCase()} property set!`, "set_win");
   }
   recordEvSnapshot(state);
   checkVictory(state);
-  return { ok: true, gainedEV, newEV: after.ev, rivalWinnerId };
+  return { ok: true, gainedEV, newEV: after.ev, rivalWinnerId, byTiebreaker: detail.byTiebreaker };
 }
 
-export function announceStateWin(state, playerId, stateCode) {
+export function announceStateWin(state, playerId, stateCode, byTiebreaker = false) {
   const winner = getPlayerById(state, playerId);
   const st = STATES[stateCode];
   if (winner.stats) winner.stats.statesCaptured += 1;
   addLog(
     state,
-    `⭐ ${winner.name} WINS ${st.name} (+${st.ev} EV)! Total: ${calculatePlayerEV(state, playerId).ev} / ${state.targetEV} EV.`,
+    `⭐ ${winner.name} ${verb(winner, "WINS", "WIN")} ${st.name} (+${st.ev} EV)${byTiebreaker ? " via Governor tiebreaker" : ""}! Total: ${calculatePlayerEV(state, playerId).ev} / ${state.targetEV} EV.`,
     "state_win"
   );
 }
@@ -180,7 +183,7 @@ export function awardAuction(state, winnerId, propertyId, bidAmount) {
   if (res.ok) {
     const player = getPlayerById(state, winnerId);
     if (player?.stats) player.stats.auctionsWon += 1;
-    addLog(state, `🔨 AUCTION: ${player.name} wins ${PROPERTY_MAP[propertyId].name} for ${formatMoney(bidAmount)}!`, "property");
+    addLog(state, `🔨 AUCTION: ${player.name} ${verb(player, "wins", "win")} ${PROPERTY_MAP[propertyId].name} for ${formatMoney(bidAmount)}!`, "property");
   }
   return res;
 }
@@ -199,7 +202,7 @@ export function mortgageProperty(state, playerId, propertyId) {
   const value = getMortgageValue(propertyId);
   slot.mortgaged = true;
   player.cash += value;
-  addLog(state, `🏦 ${player.name} mortgages ${prop.name} for ${formatMoney(value)}.`, "money");
+  addLog(state, `🏦 ${player.name} ${verb(player, "mortgages", "mortgage")} ${prop.name} for ${formatMoney(value)}.`, "money");
   return { ok: true, value };
 }
 
@@ -215,7 +218,7 @@ export function unmortgageProperty(state, playerId, propertyId) {
   if (player.cash < cost) return { ok: false, reason: `Need ${formatMoney(cost)}.` };
   slot.mortgaged = false;
   player.cash -= cost;
-  addLog(state, `🏦 ${player.name} unmortgages ${prop.name} for ${formatMoney(cost)}.`, "money");
+  addLog(state, `🏦 ${player.name} ${verb(player, "unmortgages", "unmortgage")} ${prop.name} for ${formatMoney(cost)}.`, "money");
   return { ok: true, cost };
 }
 
@@ -230,14 +233,14 @@ export function sellStructure(state, playerId, propertyId) {
     const refund = Math.round(prop.hqCost * 0.5);
     slot.hasHQ = false;
     player.cash += refund;
-    addLog(state, `🏗️ ${player.name} sells Campaign HQ on ${prop.name} for ${formatMoney(refund)}.`, "money");
+    addLog(state, `🏗️ ${player.name} ${verb(player, "sells", "sell")} Campaign HQ on ${prop.name} for ${formatMoney(refund)}.`, "money");
     return { ok: true, refund };
   }
   if (slot.centers > 0) {
     const refund = Math.round(prop.centerCost * 0.5);
     slot.centers -= 1;
     player.cash += refund;
-    addLog(state, `🏗️ ${player.name} sells a Campaign Center on ${prop.name} for ${formatMoney(refund)}.`, "money");
+    addLog(state, `🏗️ ${player.name} ${verb(player, "sells", "sell")} a Campaign Center on ${prop.name} for ${formatMoney(refund)}.`, "money");
     return { ok: true, refund };
   }
   return { ok: false, reason: "No buildings to sell." };
@@ -278,12 +281,12 @@ export function buildStructure(state, playerId, propertyId) {
   if (player.stats) player.stats.buildingsBuilt += 1;
   if (check.isHQ) {
     slot.hasHQ = true;
-    addLog(state, `🏢 ${player.name} builds a Campaign HQ on ${prop.name} for ${formatMoney(check.cost)}!`, "build");
+    addLog(state, `🏢 ${player.name} ${verb(player, "builds", "build")} a Campaign HQ on ${prop.name} for ${formatMoney(check.cost)}!`, "build");
   } else {
     slot.centers += 1;
     addLog(
       state,
-      `🏗️ ${player.name} builds Campaign Center #${slot.centers} on ${prop.name} for ${formatMoney(check.cost)}.`,
+      `🏗️ ${player.name} ${verb(player, "builds", "build")} Campaign Center #${slot.centers} on ${prop.name} for ${formatMoney(check.cost)}.`,
       "build"
     );
   }
@@ -294,7 +297,7 @@ export function upgradeNetworking(state, playerId) {
   const player = getPlayerById(state, playerId);
   if (!player) return { ok: false, reason: "Invalid player." };
   if (player.laps < 1) {
-    return { ok: false, reason: "Complete your first FEC Quarter lap before upgrading Networking." };
+    return { ok: false, reason: "Complete your first FEC Quarter payday before upgrading Networking." };
   }
   if (player.networking >= 3) {
     return { ok: false, reason: "Already at max Networking Level (3)." };
@@ -307,7 +310,7 @@ export function upgradeNetworking(state, playerId) {
   player.networking += 1;
   addLog(
     state,
-    `📈 ${player.name} upgrades Networking to Level ${player.networking} (${formatMoney(getNetworkingIncome(player))}/lap) for ${formatMoney(cost)}!`,
+    `📈 ${player.name} ${verb(player, "upgrades", "upgrade")} Networking to Level ${player.networking} (${formatMoney(getNetworkingIncome(player))}/lap) for ${formatMoney(cost)}!`,
     "upgrade"
   );
   return { ok: true };
@@ -320,7 +323,7 @@ export function placeMilitaryBase(state, playerId, propertyId) {
   if (slot.militaryBase) return { ok: false, reason: "Already has a military base." };
   slot.militaryBase = true;
   player.unplacedMilitaryBases -= 1;
-  addLog(state, `🎖️ ${player.name} stations a Military Base at ${PROPERTY_MAP[propertyId].name} (+10% rent).`, "special");
+  addLog(state, `🎖️ ${player.name} ${verb(player, "stations", "station")} a Military Base at ${PROPERTY_MAP[propertyId].name} (+10% rent).`, "special");
   return { ok: true };
 }
 
@@ -330,7 +333,7 @@ export function sellMilitaryBase(state, playerId, propertyId) {
   if (!player || !slot || slot.ownerId !== playerId || !slot.militaryBase) return { ok: false };
   slot.militaryBase = false;
   player.cash += 100;
-  addLog(state, `🎖️ ${player.name} decommissions the Military Base on ${PROPERTY_MAP[propertyId].name} for $100M.`, "money");
+  addLog(state, `🎖️ ${player.name} ${verb(player, "decommissions", "decommission")} the Military Base on ${PROPERTY_MAP[propertyId].name} for $100M.`, "money");
   return { ok: true };
 }
 
@@ -340,7 +343,7 @@ export function useInspireCard(state, playerId) {
   player.inspireCards -= 1;
   player.approval += 3;
   player.cash += 50;
-  addLog(state, `✊ ${player.name} plays INSPIRE! +3 Public Approval and +$50M grassroots surge!`, "special");
+  addLog(state, `✊ ${player.name} ${verb(player, "plays", "play")} INSPIRE! +3 Public Approval and +$50M grassroots surge!`, "special");
   return { ok: true };
 }
 
@@ -348,7 +351,7 @@ export function applyInstantCardEffect(state, player, effect) {
   if (!effect) return;
   if (effect.cash) {
     player.cash += effect.cash;
-    addLog(state, `${player.name} receives ${formatMoney(effect.cash)}.`, "money");
+    addLog(state, `${player.name} ${verb(player, "receives", "receive")} ${formatMoney(effect.cash)}.`, "money");
   }
   if (effect.cashToPot) {
     payToPot(state, player, effect.cashToPot);
@@ -356,19 +359,19 @@ export function applyInstantCardEffect(state, player, effect) {
   if (effect.approval) {
     player.approval += effect.approval;
     const sign = effect.approval > 0 ? "+" : "";
-    addLog(state, `${player.name} Public Approval ${sign}${effect.approval} (now ${player.approval}).`, "approval");
+    addLog(state, `${player.name}: Public Approval ${sign}${effect.approval} (now ${player.approval}).`, "approval");
   }
   if (effect.tradePermits) {
     player.tradePermits += effect.tradePermits;
-    addLog(state, `${player.name} gains +${effect.tradePermits} Trade Permit(s).`, "special");
+    addLog(state, `${player.name} ${verb(player, "gains", "gain")} +${effect.tradePermits} Trade Permit(s).`, "special");
   }
   if (effect.protestCards) {
     player.protestCards += effect.protestCards;
-    addLog(state, `${player.name} gains ${effect.protestCards} Protest card(s).`, "special");
+    addLog(state, `${player.name} ${verb(player, "gains", "gain")} ${effect.protestCards} Protest card(s).`, "special");
   }
   if (effect.militaryBases) {
     player.unplacedMilitaryBases += effect.militaryBases;
-    addLog(state, `${player.name} gains ${effect.militaryBases} Military Base(s) to place!`, "special");
+    addLog(state, `${player.name} ${verb(player, "gains", "gain")} ${effect.militaryBases} Military Base(s) to place!`, "special");
   }
   if (effect.skipTurns) {
     player.skipTurns += effect.skipTurns;
@@ -380,10 +383,10 @@ export function applyInstantCardEffect(state, player, effect) {
   if (effect.upgradeNetworkingFree) {
     if (player.networking < 3) {
       player.networking += 1;
-      addLog(state, `${player.name} upgrades Networking to Level ${player.networking} for free!`, "upgrade");
+      addLog(state, `${player.name} ${verb(player, "upgrades", "upgrade")} Networking to Level ${player.networking} for free!`, "upgrade");
     } else {
       player.cash += 150;
-      addLog(state, `${player.name} is already max Networking — receives $150M instead!`, "money");
+      addLog(state, `${player.name} ${verb(player, "is", "are")} already max Networking — ${verb(player, "receives", "receive")} $150M instead!`, "money");
     }
   }
   if (effect.stealFromOthers) {
@@ -397,14 +400,14 @@ export function applyInstantCardEffect(state, player, effect) {
       player.cash += toPlayer;
       state.donorBallPot += toPot;
     }
-    addLog(state, `${player.name} triggers an Opposition Audit on all rivals!`, "special");
+    addLog(state, `${player.name} ${verb(player, "triggers", "trigger")} an Opposition Audit on all rivals!`, "special");
   }
   if (effect.moveToCorner === "donor") {
     jumpTo(state, player, CORNER_INDICES.donor);
     const pot = state.donorBallPot;
     player.cash += pot;
     state.donorBallPot = 200;
-    addLog(state, `🎉 ${player.name} flies to the Donor Ball and collects ${formatMoney(pot)}! Pot replenished to $200M.`, "money");
+    addLog(state, `🎉 ${player.name} ${verb(player, "flies", "fly")} to the Donor Ball and ${verb(player, "collects", "collect")} ${formatMoney(pot)}! Pot replenished to $200M.`, "money");
   }
   if (effect.moveToCorner === "fec") {
     jumpTo(state, player, CORNER_INDICES.fec);
@@ -418,7 +421,7 @@ export function applyInstantCardEffect(state, player, effect) {
       if (card.kind === "protest") player.protestCards += 1;
       else if (card.kind === "pardon") player.pardonCards += 1;
       else applyInstantCardEffect(state, player, card.effect);
-      addLog(state, `✨ ${player.name} draws Special Ability: ${card.name} — ${card.text}`, "special");
+      addLog(state, `✨ ${player.name} ${verb(player, "draws", "draw")} Special Ability: ${card.name} — ${card.text}`, "special");
     }
   }
 }
@@ -463,12 +466,14 @@ export function executeTrade(state, fromId, toId, giveProps, receiveProps, cashD
 
   addLog(
     state,
-    `🤝 TRADE: ${from.name} ↔ ${to.name} (${giveProps.length} for ${receiveProps.length} properties, cash ${cashDelta >= 0 ? `${from.name} pays ${formatMoney(cashDelta)}` : `${to.name} pays ${formatMoney(-cashDelta)}`}).`,
+    `🤝 TRADE: ${from.name} ↔ ${to.name} (${giveProps.length} for ${receiveProps.length} properties, cash ${cashDelta >= 0 ? `${from.name} ${verb(from, "pays", "pay")} ${formatMoney(cashDelta)}` : `${to.name} ${verb(to, "pays", "pay")} ${formatMoney(-cashDelta)}`}).`,
     "trade"
   );
   tradedStates.forEach((code, i) => {
-    const control = getStateControl(state, code);
-    if (control && control !== "mixed" && control !== controlBefore[i]) announceStateWin(state, control, code);
+    const detail = getStateControlDetail(state, code);
+    if (detail.ownerId && detail.ownerId !== "mixed" && detail.ownerId !== controlBefore[i]) {
+      announceStateWin(state, detail.ownerId, code, detail.byTiebreaker);
+    }
   });
   recordEvSnapshot(state);
   checkVictory(state);
@@ -482,7 +487,7 @@ export function resolveLanding(state, player) {
       const pot = state.donorBallPot;
       player.cash += pot;
       state.donorBallPot = 200;
-      addLog(state, `🎉 ${player.name} lands on DONOR BALL and collects ${formatMoney(pot)}! Banker refills pot to $200M.`, "money");
+      addLog(state, `🎉 ${player.name} ${verb(player, "lands", "land")} on DONOR BALL and ${verb(player, "collects", "collect")} ${formatMoney(pot)}! Banker refills pot to $200M.`, "money");
       return { kind: "info", title: "Donor Ball!", text: `You collected ${formatMoney(pot)} from the Donor Ball pile! Banker replenishes it with $200M.` };
     }
     if (tile.corner === "audit") {
@@ -508,8 +513,9 @@ export function resolveLanding(state, player) {
     if (!slot.ownerId && !isOpenTo(state, player, tile.propertyId)) {
       return {
         kind: "info",
+        nonBlocking: true,
         title: `${prop.name}: Not Open Yet`,
-        text: `On your first lap you can only buy in the ${REGIONS[player.homeRegion].name}. Get back to ${STATES[player.homeState].name} to open up the whole country.`,
+        text: `🔒 ${prop.shortName} isn't open yet — on your Home Loop you can only buy in the ${REGIONS[player.homeRegion].name}. Return to ${STATES[player.homeState].name} to unlock the whole map.`,
       };
     }
     if (!slot.ownerId) {
@@ -605,7 +611,7 @@ export function advanceTurn(state) {
   const nextPlayer = getCurrentPlayer(state);
   if (nextPlayer.skipTurns > 0) {
     nextPlayer.skipTurns -= 1;
-    addLog(state, `⏭️ ${nextPlayer.name} loses this turn due to a prior penalty.`, "jail");
+    addLog(state, `⏭️ ${nextPlayer.name} ${verb(nextPlayer, "loses", "lose")} this turn due to a prior penalty.`, "jail");
     advanceTurn(state);
   }
 }

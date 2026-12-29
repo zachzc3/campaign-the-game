@@ -2,7 +2,7 @@
 
 import { GOALS, GOAL_APPROVAL, GOAL_MAP, GOAL_SWAP_COST } from "../data/goals.js";
 import { PROPERTY_MAP } from "../data/properties.js";
-import { addLog, calculatePlayerEV, formatMoney, getCompletedSets, getRegionStandings, getRoundsLeft, shuffle } from "./state.js";
+import { addLog, calculatePlayerEV, formatMoney, getCompletedSets, getRegionStandings, getRoundsLeft, shuffle, verb } from "./state.js";
 
 const OFFER_COUNT = 2;
 const LAST_DEAL_ROUNDS = 3; // too late for a new goal once fewer rounds than this remain
@@ -67,7 +67,7 @@ export function swapGoal(state, player) {
   player.cash -= GOAL_SWAP_COST;
   state.donorBallPot += GOAL_SWAP_COST;
   player.goal = null;
-  addLog(state, `🤫 ${player.name} pays ${formatMoney(GOAL_SWAP_COST)} to swap a secret goal.`, "special");
+  addLog(state, `🤫 ${player.name} ${verb(player, "pays", "pay")} ${formatMoney(GOAL_SWAP_COST)} to swap a secret goal.`, "special");
   return { ok: true };
 }
 
@@ -84,7 +84,7 @@ export function checkGoals(state) {
       player.goalsDone = [...(player.goalsDone || []), goal.id];
       player.goal = null;
       (state.goalNews ??= []).push({ playerId: player.id, goalId: goal.id });
-      addLog(state, `🎯 ${player.name} finishes a secret goal: ${goal.name} (+${formatMoney(goal.cash)}, +${GOAL_APPROVAL} Approval)!`, "state_win");
+      addLog(state, `🎯 ${player.name} ${verb(player, "finishes", "finish")} a secret goal: ${goal.name} (+${formatMoney(goal.cash)}, +${GOAL_APPROVAL} Approval)!`, "state_win");
       dealGoals(state, player);
     } else if (player.isAI && state.round - player.goal.round >= BOT_PATIENCE && player.cash > GOAL_SWAP_COST * 6) {
       swapGoal(state, player);

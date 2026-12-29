@@ -125,7 +125,7 @@ export const LEAKS_DECK = [
   {
     id: "leak_debate_prep",
     title: "Debate Questions Leaked to You",
-    text: "You nail the town hall with suspiciously crisp answers. +2 Approval and advance to the Donor Ball (collect the pot? No—just move safely) — actually receive +$75M!",
+    text: "You nail the town hall with suspiciously crisp answers! Donors love it: +2 Public Approval and +$75M.",
     type: "immediate",
     effect: { cash: 75, approval: 2 },
   },
@@ -200,7 +200,7 @@ export const OCTOBER_SURPRISES_DECK = [
     id: "oct_union",
     title: "National Union Bargaining",
     text: "A major union offers an endorsement if you donate $60M to their voter-turnout drive.",
-    acceptLabel: "Contribute $60M (+3 Approval & $20M? No, +3 App & Trade Permit)",
+    acceptLabel: "Contribute $60M (+3 Approval & +1 Trade Permit)",
     declineLabel: "Pass on endorsement",
     acceptCost: 60,
     checkSuccess: () => true,
@@ -335,7 +335,7 @@ export const SPECIAL_ABILITY_CARDS = [
   { id: "spec_red_tape", name: "FEC Red Tape", kind: "instant", effect: { skipTurns: 1 }, text: "Lose your next turn dealing with paperwork." },
   { id: "spec_donor_jump", name: "Chartered Campaign Jet", kind: "instant", effect: { moveToCorner: "donor" }, text: "Fly straight to the Donor Ball and collect the pot!" },
   { id: "spec_fec_jump", name: "Quarterly Filing Sprint", kind: "instant", effect: { moveToCorner: "fec" }, text: "Advance directly to FEC Quarter and collect your Networking income!" },
-  { id: "spec_buyout", name: "I'll Buy You Out!", kind: "instant", effect: { cash: 100, approval: -1 }, text: "From Campaign: The Game PPTX — hostile donor buyout grants +$100M war chest (-1 Approval)." },
+  { id: "spec_buyout", name: "I'll Buy You Out!", kind: "instant", effect: { cash: 100, approval: -1 }, text: "A deep-pocketed donor group buys into your campaign: +$100M war chest (-1 Public Approval)." },
 ];
 
 export const INSPIRE_CARD = {

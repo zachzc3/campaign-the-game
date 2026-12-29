@@ -3,7 +3,7 @@
 import { trait } from "./personality.js";
 import { goalTrait } from "./goals.js";
 import { mateEffect } from "./modifiers.js";
-import { addLog, calculatePlayerEV, formatMoney, getApprovalTier, getRoundsLeft } from "./state.js";
+import { addLog, calculatePlayerEV, formatMoney, getApprovalTier, getRoundsLeft, verb } from "./state.js";
 
 export const DEBATE_EVERY = 10;
 export const DEBATE_STEP = 25;
@@ -86,7 +86,10 @@ export function holdDebate(state, bids) {
   });
   const winner = ranked[0].player;
   if (winner.stats) winner.stats.debatesWon = (winner.stats.debatesWon || 0) + 1;
-  addLog(state, `🎤 ${winner.name} wins the debate with ${formatMoney(ranked[0].bid)} of prep (+${DEBATE_WIN_APPROVAL} Approval).`, "state_win");
-  if (entries.at(-1).approvalChange) addLog(state, `🎤 ${ranked.at(-1).player.name} finishes last (${DEBATE_LAST_APPROVAL} Approval).`, "approval");
+  addLog(state, `🎤 ${winner.name} ${verb(winner, "wins", "win")} the debate with ${formatMoney(ranked[0].bid)} of prep (+${DEBATE_WIN_APPROVAL} Approval).`, "state_win");
+  if (entries.at(-1).approvalChange) {
+    const last = ranked.at(-1).player;
+    addLog(state, `🎤 ${last.name} ${verb(last, "finishes", "finish")} last (${DEBATE_LAST_APPROVAL} Approval).`, "approval");
+  }
   return { number, topic, entries, winnerId: winner.id };
 }

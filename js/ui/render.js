@@ -22,6 +22,7 @@ import {
   getApprovalTier,
   getBuildCost,
   getCurrentPlayer,
+  getFrontrunnerId,
   getMortgageValue,
   REGION_BONUS,
   getFeeFor,
@@ -34,13 +35,16 @@ import {
   getPropertyRent,
   getPurchasePrice,
   getRoundsLeft,
+  getStandings,
   getStateControl,
   getUnmortgageCost,
   isOpenTo,
   ownsFullSet,
+  possessive,
+  verb,
 } from "../engine/state.js";
 import { canBuildOnProperty } from "../engine/rules.js";
-import { landingOnRoute } from "../engine/routes.js";
+import { landingOnRoute, stopsUntilHome, upcomingTiles } from "../engine/routes.js";
 import {
   DEBATE_LAST_APPROVAL,
   DEBATE_STEP,
@@ -66,7 +70,7 @@ function renderBoardTiles(tiles) {
   const { fec, jail, donor, audit } = CORNER_INDICES;
   const [heartland, coastal] = FORKS;
   const lane = (route, slot, arrow) => `
-    <div class="board-strip lane ${slot} region-${route.region}">
+    <div class="board-strip lane ${slot} region-${route.region}" data-route-strip="${route.id}">
       <div class="lane-name"><span>${arrow}</span> ${route.name}</div>
       ${tiles.slice(route.start, route.start + route.length).join("")}
     </div>`;
@@ -255,7 +259,7 @@ export function renderDebateResult(state, result) {
     })
     .join("");
   const winner = result.winnerId ? getPlayerById(state, result.winnerId) : null;
-  const line = winner ? `<b style="color:${winner.color}">${escapeHtml(winner.name)}</b> wins the night.` : "Nobody prepared enough, so nobody won.";
+  const line = winner ? `<b style="color:${winner.color}">${escapeHtml(winner.name)}</b> ${verb(winner, "wins", "win")} the night.` : "Nobody prepared enough, so nobody won.";
   return `<p class="debate-topic">${result.topic}</p><div class="podiums">${podiums}</div><p class="debate-line" style="--delay:${result.entries.length * 0.7}s">${line}</p>`;
 }
 
@@ -284,18 +288,20 @@ export function renderRouteBody(state, player, fork, steps) {
       const landing = landingOnRoute(player, steps, fork, route.id);
       const detail = describeLanding(state, player, landing);
       return `
-        <button class="route-card" data-route="${route.id}">
+        <button class="route-card" data-route="${route.id}" data-landing="${landing}">
           <span class="route-name">${route.name}</span>
           <span class="route-landing">You land on <strong>${escapeHtml(BOARD_TILES[landing].fullName)}</strong>${detail ? `<br>${detail}` : ""}</span>
           <span class="route-facts">${route.length} spaces long<br>${open} open, ${mine} yours, ${props.length - open - mine} held by rivals</span>
         </button>`;
     })
     .join("");
-  return `<p style="margin-top:0">You rolled <strong>${steps}</strong>. Which way?</p><div class="route-choices">${cards}</div>`;
+  return `<p style="margin-top:0">You rolled <strong>${steps}</strong>. Which way? <span style="color:var(--muted);font-size:12px">(Hover a route to preview it on the board)</span></p><div class="route-choices">${cards}</div>`;
 }
 
-export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) {
+export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, uiState = {}) {
   const count = setupPlayers.length;
+  const activePreset = uiState.activePreset || "";
+  const advancedOpen = Boolean(uiState.advancedOpen);
   const playerCards = setupPlayers
     .map((p, idx) => {
       const color = PLAYER_COLORS[idx];
@@ -307,19 +313,21 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
             <span style="color:${color.hex}">● ${color.name}</span>
           </div>
           <input type="text" data-setup-name="${idx}" value="${escapeHtml(p.name)}" placeholder="${p.isAI ? PERSONALITY_MAP[p.personalityId]?.name || "Mystery rival" : "Candidate Name"}" maxlength="22" />
-          <select data-setup-type="${idx}">
-            <option value="human" ${!p.isAI ? "selected" : ""}>👤 Human Player</option>
-            <option value="ai" ${p.isAI ? "selected" : ""}>🤖 AI Opponent</option>
-          </select>
-          ${
-            p.isAI
-              ? `<select data-setup-personality="${idx}" aria-label="Personality">
-            <option value="random">🎲 Surprise me</option>
-            ${PERSONALITIES.map((x) => `<option value="${x.id}" ${x.id === p.personalityId ? "selected" : ""}>${x.icon} ${x.title}</option>`).join("")}
-          </select>`
-              : ""
-          }
-          <select data-setup-career="${idx}">
+          <div class="setup-player-row">
+            <select data-setup-type="${idx}" aria-label="Player type">
+              <option value="human" ${!p.isAI ? "selected" : ""}>👤 Human</option>
+              <option value="ai" ${p.isAI ? "selected" : ""}>🤖 AI Rival</option>
+            </select>
+            ${
+              p.isAI
+                ? `<select data-setup-personality="${idx}" aria-label="Personality">
+              <option value="random">🎲 Surprise me</option>
+              ${PERSONALITIES.map((x) => `<option value="${x.id}" ${x.id === p.personalityId ? "selected" : ""}>${x.icon} ${x.title}</option>`).join("")}
+            </select>`
+                : ""
+            }
+          </div>
+          <select data-setup-career="${idx}" aria-label="Candidate career">
             ${CAREERS.map(
               (c) => `<option value="${c.id}" ${c.id === p.careerId ? "selected" : ""}>${c.icon} ${c.name}</option>`
             ).join("")}
@@ -357,7 +365,7 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
       <div class="hero">
         <span class="hero-badge">The Race: 2016 Edition</span>
         <h1>Campaign: The Game</h1>
-        <p>Court endorsements across all 50 states and Washington D.C. Collect 63 governorships &amp; mayoralties across 25 color sets, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>, or lead the count on Election Day.</p>
+        <p>Court endorsements across all 50 states and Washington D.C. Collect 63 governorships &amp; mayoralties across 25 color sets, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>—or lead the count on Election Day.</p>
       </div>
 
       <div class="setup-card">
@@ -365,87 +373,29 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
 
         <div class="setup-controls">
           <div>
-            <strong>Number of Candidates</strong>
+            <strong>Candidates &amp; Match Preset</strong>
             <div style="font-size:12px;color:var(--muted)">Play solo vs. AI bots or local pass-and-play</div>
           </div>
-          <div class="count-pills">
-            ${[2, 3, 4]
-              .map((n) => `<button class="pill-btn ${count === n ? "active" : ""}" data-player-count="${n}">${n} Players</button>`)
-              .join("")}
+          <div class="setup-control-pills">
+            <div class="count-pills">
+              ${[2, 3, 4]
+                .map((n) => `<button class="pill-btn ${count === n ? "active" : ""}" data-player-count="${n}">${n} Players</button>`)
+                .join("")}
+            </div>
+            <div class="count-pills setup-presets">
+              <button class="pill-btn ${activePreset === "classic" ? "active" : ""}" data-preset="classic" title="Standard 270 EV race with all core mechanics">🏛️ Classic 270</button>
+              <button class="pill-btn ${activePreset === "blitz" ? "active" : ""}" data-preset="blitz" title="Fast 180 EV sprint with 3 starter endorsements and Fast speed">⚡ Quick Blitz</button>
+              <button class="pill-btn ${activePreset === "chaos" ? "active" : ""}" data-preset="chaos" title="Cutthroat AI, 30-round clock, Auctions, News, Contests & Scrutiny">🔥 Chaos Mode</button>
+            </div>
           </div>
         </div>
 
-        <div class="setup-options-grid">
+        <div class="setup-options-grid setup-options-core">
           <div class="opt-group">
             <label for="opt-mode">Game Mode</label>
             <select id="opt-mode">
               <option value="standard" ${setupOptions.mode === "standard" ? "selected" : ""}>Standard (270 EV, full race)</option>
               <option value="blitz" ${setupOptions.mode === "blitz" ? "selected" : ""}>Blitz (${BLITZ_TARGET} EV + 3 starter props)</option>
-            </select>
-          </div>
-          <div class="opt-group">
-            <label for="opt-election">Election Day</label>
-            <select id="opt-election">
-              ${[30, 45, 60, 90]
-                .map((n) => `<option value="${n}" ${setupOptions.electionRound === n ? "selected" : ""}>After ${n} rounds</option>`)
-                .join("")}
-              <option value="0" ${!setupOptions.electionRound ? "selected" : ""}>Off (no time limit)</option>
-            </select>
-          </div>
-          <div class="opt-group">
-            <label for="opt-swing">Swing States</label>
-            <select id="opt-swing">
-              <option value="on" ${setupOptions.swingStates ? "selected" : ""}>On (most endorsements wins)</option>
-              <option value="off" ${!setupOptions.swingStates ? "selected" : ""}>Off (must own them all)</option>
-            </select>
-          </div>
-          <div class="opt-group">
-            <label for="opt-home">Home States</label>
-            <select id="opt-home">
-              <option value="on" ${setupOptions.homeStart ? "selected" : ""}>On (draw a home state)</option>
-              <option value="off" ${!setupOptions.homeStart ? "selected" : ""}>Off (start at FEC Quarter)</option>
-            </select>
-          </div>
-          <div class="opt-group">
-            <label for="opt-contests">Contests</label>
-            <select id="opt-contests">
-              <option value="on" ${setupOptions.contests ? "selected" : ""}>On (fight for endorsements)</option>
-              <option value="off" ${!setupOptions.contests ? "selected" : ""}>Off</option>
-            </select>
-          </div>
-          <div class="opt-group">
-            <label for="opt-debates">Debates</label>
-            <select id="opt-debates">
-              <option value="on" ${setupOptions.debates ? "selected" : ""}>On (every 10 rounds)</option>
-              <option value="off" ${!setupOptions.debates ? "selected" : ""}>Off</option>
-            </select>
-          </div>
-          <div class="opt-group">
-            <label for="opt-regions">Region Bonus</label>
-            <select id="opt-regions">
-              <option value="on" ${setupOptions.regionBonus ? "selected" : ""}>On (+${formatMoney(REGION_BONUS)} a lap)</option>
-              <option value="off" ${!setupOptions.regionBonus ? "selected" : ""}>Off</option>
-            </select>
-          </div>
-          <div class="opt-group">
-            <label for="opt-goals">Secret Goals</label>
-            <select id="opt-goals">
-              <option value="on" ${setupOptions.secretGoals ? "selected" : ""}>On (hidden side missions)</option>
-              <option value="off" ${!setupOptions.secretGoals ? "selected" : ""}>Off</option>
-            </select>
-          </div>
-          <div class="opt-group">
-            <label for="opt-mates">Running Mates</label>
-            <select id="opt-mates">
-              <option value="on" ${setupOptions.runningMates ? "selected" : ""}>On (convention in round ${CONVENTION_ROUND})</option>
-              <option value="off" ${!setupOptions.runningMates ? "selected" : ""}>Off</option>
-            </select>
-          </div>
-          <div class="opt-group">
-            <label for="opt-news">Breaking News</label>
-            <select id="opt-news">
-              <option value="on" ${setupOptions.mapNews ? "selected" : ""}>On (headlines change the map)</option>
-              <option value="off" ${!setupOptions.mapNews ? "selected" : ""}>Off</option>
             </select>
           </div>
           <div class="opt-group">
@@ -457,20 +407,105 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
             </select>
           </div>
           <div class="opt-group">
-            <label for="opt-auctions">Auctions on Pass</label>
-            <select id="opt-auctions">
-              <option value="on" ${setupOptions.auctions ? "selected" : ""}>Enabled (bid on passed tiles)</option>
-              <option value="off" ${!setupOptions.auctions ? "selected" : ""}>Disabled</option>
-            </select>
-          </div>
-          <div class="opt-group">
             <label for="opt-speed">Turn Speed</label>
             <select id="opt-speed">
               <option value="normal" ${setupOptions.speed === "normal" ? "selected" : ""}>Normal (animated)</option>
               <option value="fast" ${setupOptions.speed === "fast" ? "selected" : ""}>Fast</option>
             </select>
           </div>
+          <div class="opt-group">
+            <label for="opt-hints">Guided Hints</label>
+            <select id="opt-hints">
+              <option value="on" ${setupOptions.guidedHints !== false ? "selected" : ""}>On (contextual tips)</option>
+              <option value="off" ${setupOptions.guidedHints === false ? "selected" : ""}>Off</option>
+            </select>
+          </div>
         </div>
+
+        <details class="setup-advanced" id="setup-advanced" ${advancedOpen ? "open" : ""}>
+          <summary>⚙️ Custom Match Rules (Election Day, Swing States, Contests, Debates, News &amp; more)</summary>
+          <div class="setup-options-grid">
+            <div class="opt-group">
+              <label for="opt-election">Election Day</label>
+              <select id="opt-election">
+                ${[30, 45, 60, 90]
+                  .map((n) => `<option value="${n}" ${setupOptions.electionRound === n ? "selected" : ""}>After ${n} rounds</option>`)
+                  .join("")}
+                <option value="0" ${!setupOptions.electionRound ? "selected" : ""}>Off (no time limit)</option>
+              </select>
+            </div>
+            <div class="opt-group">
+              <label for="opt-swing">Swing States</label>
+              <select id="opt-swing">
+                <option value="on" ${setupOptions.swingStates ? "selected" : ""}>On (most endorsements wins)</option>
+                <option value="off" ${!setupOptions.swingStates ? "selected" : ""}>Off (must own them all)</option>
+              </select>
+            </div>
+            <div class="opt-group">
+              <label for="opt-home">Home States</label>
+              <select id="opt-home">
+                <option value="on" ${setupOptions.homeStart ? "selected" : ""}>On (draw a home state)</option>
+                <option value="off" ${!setupOptions.homeStart ? "selected" : ""}>Off (start at FEC Quarter)</option>
+              </select>
+            </div>
+            <div class="opt-group">
+              <label for="opt-contests">Contests</label>
+              <select id="opt-contests">
+                <option value="on" ${setupOptions.contests ? "selected" : ""}>On (fight for endorsements)</option>
+                <option value="off" ${!setupOptions.contests ? "selected" : ""}>Off</option>
+              </select>
+            </div>
+            <div class="opt-group">
+              <label for="opt-debates">Debates</label>
+              <select id="opt-debates">
+                <option value="on" ${setupOptions.debates ? "selected" : ""}>On (every 10 rounds)</option>
+                <option value="off" ${!setupOptions.debates ? "selected" : ""}>Off</option>
+              </select>
+            </div>
+            <div class="opt-group">
+              <label for="opt-regions">Region Bonus</label>
+              <select id="opt-regions">
+                <option value="on" ${setupOptions.regionBonus ? "selected" : ""}>On (+${formatMoney(REGION_BONUS)} a lap)</option>
+                <option value="off" ${!setupOptions.regionBonus ? "selected" : ""}>Off</option>
+              </select>
+            </div>
+            <div class="opt-group">
+              <label for="opt-goals">Secret Goals</label>
+              <select id="opt-goals">
+                <option value="on" ${setupOptions.secretGoals ? "selected" : ""}>On (hidden side missions)</option>
+                <option value="off" ${!setupOptions.secretGoals ? "selected" : ""}>Off</option>
+              </select>
+            </div>
+            <div class="opt-group">
+              <label for="opt-mates">Running Mates</label>
+              <select id="opt-mates">
+                <option value="on" ${setupOptions.runningMates ? "selected" : ""}>On (convention in round ${CONVENTION_ROUND})</option>
+                <option value="off" ${!setupOptions.runningMates ? "selected" : ""}>Off</option>
+              </select>
+            </div>
+            <div class="opt-group">
+              <label for="opt-news">Breaking News</label>
+              <select id="opt-news">
+                <option value="on" ${setupOptions.mapNews ? "selected" : ""}>On (headlines change the map)</option>
+                <option value="off" ${!setupOptions.mapNews ? "selected" : ""}>Off</option>
+              </select>
+            </div>
+            <div class="opt-group">
+              <label for="opt-auctions">Auctions on Pass</label>
+              <select id="opt-auctions">
+                <option value="on" ${setupOptions.auctions ? "selected" : ""}>Enabled (bid on passed tiles)</option>
+                <option value="off" ${!setupOptions.auctions ? "selected" : ""}>Disabled</option>
+              </select>
+            </div>
+            <div class="opt-group">
+              <label for="opt-scrutiny">Frontrunner Scrutiny</label>
+              <select id="opt-scrutiny">
+                <option value="on" ${setupOptions.frontrunnerScrutiny !== false ? "selected" : ""}>On (+1 contest bonus vs. runaway leader)</option>
+                <option value="off" ${setupOptions.frontrunnerScrutiny === false ? "selected" : ""}>Off</option>
+              </select>
+            </div>
+          </div>
+        </details>
 
         <div class="players-grid">${playerCards}</div>
 
@@ -481,9 +516,158 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null) 
         </div>
       </div>
 
-      <div class="career-catalog">${careerCatalog}</div>
+      <details class="career-catalog-wrap">
+        <summary>📖 Compare All 8 Candidate Archetypes</summary>
+        <div class="career-catalog">${careerCatalog}</div>
+      </details>
     </div>
   `;
+}
+
+// Live Race-to-270 horizontal progress strip shown right under the header
+function renderRaceStrip(state) {
+  const standings = getStandings(state);
+  const pills = standings
+    .map(({ p, ev }) => {
+      const pct = Math.min(100, Math.round((ev / state.targetEV) * 100));
+      return `
+        <div class="race-pill" style="--p-color:${p.color}">
+          <span class="race-pill-head">
+            <span class="race-dot"></span>
+            <span class="race-name">${escapeHtml(p.name)}</span>
+            <strong>${ev}</strong>
+          </span>
+          <span class="race-track"><span style="width:${pct}%"></span></span>
+        </div>`;
+    })
+    .join("");
+  return `
+    <div class="race-strip" aria-label="Electoral Vote Race to ${state.targetEV}">
+      <span class="race-target-tag">🏁 Race to ${state.targetEV} EV</span>
+      <div class="race-pills">${pills}</div>
+    </div>`;
+}
+
+// Contextual one-time campaign tip (non-blocking, dismissible)
+function getActiveGuidedHint(state, current) {
+  if (state.options?.guidedHints === false || state.phase !== "rolling") return null;
+  const shown = state.hintsShown || {};
+  const humans = state.players.filter((p) => !p.isAI);
+  const viewer = !current.isAI ? current : humans.length === 1 ? humans[0] : null;
+  if (!viewer) return null;
+
+  const frontrunnerId = getFrontrunnerId(state);
+  if (frontrunnerId && !shown.frontrunner) {
+    const leader = getPlayerById(state, frontrunnerId);
+    return {
+      id: "frontrunner",
+      text: `🔦 Frontrunner Scrutiny active: ${leader.name} crossed ${Math.round(state.targetEV * 0.7)} EV with a wide lead—challengers now get +1 on Contest rolls against ${leader.name === "You" ? "you" : leader.name}.`,
+    };
+  }
+  const ownedSets = [...new Set(getPlayerProperties(state, viewer.id).map((p) => p.setId))].filter((sid) =>
+    ownsFullSet(state, viewer.id, sid)
+  );
+  if (ownedSets.length > 0 && !shown.first_set) {
+    return {
+      id: "first_set",
+      text: "💡 You completed a color set! Land on that set or any corner square (FEC Quarter, Jail, Donor Ball, Audit) to build Campaign Centers.",
+    };
+  }
+  if (!viewer.firstLap && state.options.homeStart && state.options.contests && !shown.contests_unlocked) {
+    return {
+      id: "contests_unlocked",
+      text: "💡 Home Loop complete! Nationwide buying and ⚔️ Contests are now unlocked.",
+    };
+  }
+  if (viewer.firstLap && state.options.homeStart && !shown.lap1) {
+    return {
+      id: "lap1",
+      text: `💡 Home Loop: buy endorsements in the ${REGIONS[viewer.homeRegion].name} until you circle back to ${STATES[viewer.homeState].name} to unlock the entire map.`,
+    };
+  }
+  return null;
+}
+
+function getBuildActionInfo(state, player) {
+  if (player.isAI || state.phase === "ended") {
+    return { enabled: false, label: "🏗️ Build Centers", tooltip: "Wait for your turn", hint: "" };
+  }
+  const ownedSets = [...new Set(getPlayerProperties(state, player.id).map((p) => p.setId))].filter((sid) =>
+    ownsFullSet(state, player.id, sid)
+  );
+  if (ownedSets.length === 0) {
+    return {
+      enabled: false,
+      label: "🏗️ Build Centers",
+      tooltip: "Own all endorsements sharing a color band to unlock Campaign Centers",
+      hint: "",
+    };
+  }
+  const anyBuildable = PROPERTIES.some((prop) => canBuildOnProperty(state, player.id, prop.id).ok);
+  if (anyBuildable) {
+    return {
+      enabled: true,
+      label: "🏗️ Build Centers ✨",
+      tooltip: "You can build Campaign Centers or an HQ right now!",
+      hint: "",
+    };
+  }
+  const currentTile = BOARD_TILES[player.position];
+  const onCorner = currentTile.type === "corner";
+  const onOwnedSet =
+    currentTile.type === "property" && ownedSets.includes(PROPERTY_MAP[currentTile.propertyId].setId);
+  if (!onCorner && !onOwnedSet) {
+    return {
+      enabled: true,
+      label: "🏗️ Build (at corner/set)",
+      tooltip: "You own a complete set! Stand on that set or any corner square to build (click to inspect/sell)",
+      hint: "💡 Own a full set — land on that set or any corner square to build Centers.",
+    };
+  }
+  return {
+    enabled: true,
+    label: "🏗️ Build / Sell",
+    tooltip: "View your complete sets, building costs, or sell structures",
+    hint: "",
+  };
+}
+
+function renderMobileTrailStrip(state, current) {
+  const indices = [current.position, ...upcomingTiles(current, 6)];
+  const chips = indices
+    .map((idx, step) => {
+      const tile = BOARD_TILES[idx];
+      let badge = "";
+      let accent = "#475569";
+      if (tile.type === "property") {
+        const prop = PROPERTY_MAP[tile.propertyId];
+        accent = PROPERTY_SETS[prop.setId].color;
+        const slot = state.ownership[tile.propertyId];
+        const owner = slot.ownerId ? getPlayerById(state, slot.ownerId) : null;
+        badge = owner
+          ? `<span class="trail-owner" style="background:${owner.color}">${escapeHtml(owner.name)}</span>`
+          : !isOpenTo(state, current, prop.id)
+          ? `<span class="trail-owner muted">Locked</span>`
+          : `<span class="trail-owner open">${formatMoney(getPurchasePrice(state, current, prop.id))}</span>`;
+      } else {
+        badge = `<span class="trail-owner muted">${tile.type === "corner" ? "Corner" : "Card"}</span>`;
+      }
+      return `
+        <button type="button" class="trail-chip ${step === 0 ? "now" : ""}" style="--chip-accent:${accent}" data-tile-index="${idx}">
+          <span class="trail-step">${step === 0 ? "NOW" : `+${step}`}</span>
+          <strong class="trail-name">${escapeHtml(tile.label)}</strong>
+          ${badge}
+        </button>`;
+    })
+    .join("");
+  return `
+    <div class="mobile-trail">
+      <div class="mobile-trail-head">
+        <span>📍 ${escapeHtml(possessive(current))} Trail</span>
+        <span style="color:var(--muted);font-weight:600">Tap any stop to inspect</span>
+      </div>
+      <div class="mobile-trail-strip">${chips}</div>
+    </div>`;
 }
 
 export function renderGameShell(state, uiState = {}) {
@@ -492,8 +676,10 @@ export function renderGameShell(state, uiState = {}) {
   const debateIn = roundsToDebate(state);
   const conventionIn = roundsToConvention(state);
   const sidebarTab = uiState.sidebarTab || "wire";
+  const mobileTab = uiState.mobileTab || "map";
   const diceRolling = Boolean(uiState.diceRolling);
   const hoppingPlayerId = uiState.hoppingPlayerId || null;
+  const frontrunnerId = getFrontrunnerId(state);
 
   const canUpgradeNet =
     !current.isAI &&
@@ -501,6 +687,26 @@ export function renderGameShell(state, uiState = {}) {
     current.laps >= 1 &&
     current.networking < 3 &&
     current.cash >= NETWORKING_UPGRADE_COST[current.networking];
+
+  const netTooltip = current.isAI
+    ? "Wait for your turn"
+    : current.networking >= 3
+    ? "Networking is already at maximum Level 3"
+    : current.laps < 1
+    ? "Complete 1 FEC Quarter payday to unlock Networking upgrades"
+    : current.cash < NETWORKING_UPGRADE_COST[current.networking]
+    ? `Need ${formatMoney(NETWORKING_UPGRADE_COST[current.networking])} to upgrade Networking`
+    : `Upgrade Networking to Level ${current.networking + 1}`;
+
+  const tradeDisabled =
+    current.isAI || current.tradedThisTurn || current.tradePermits <= 0 || state.phase === "ended";
+  const tradeTooltip = current.isAI
+    ? "Wait for your turn"
+    : current.tradedThisTurn
+    ? "Limit 1 trade per turn"
+    : current.tradePermits <= 0
+    ? "No Trade Permits remaining"
+    : "Propose a trade with another candidate";
 
   // On a human's first lap, fade the open endorsements they can't buy yet
   const lapViewer = !current.isAI ? current : state.players.find((p) => !p.isAI);
@@ -512,6 +718,7 @@ export function renderGameShell(state, uiState = {}) {
     let extraClass = tile.type;
     let inner = "";
     let style = "";
+    let setAttr = "";
 
     if (tile.type === "corner") {
       extraClass += ` ${tile.corner}`;
@@ -521,6 +728,7 @@ export function renderGameShell(state, uiState = {}) {
       const set = PROPERTY_SETS[prop.setId];
       const slot = state.ownership[tile.propertyId];
       const owner = slot.ownerId ? getPlayerById(state, slot.ownerId) : null;
+      setAttr = ` data-tile-set="${prop.setId}"`;
       if (owner) {
         extraClass += " owned";
         style = ` style="--owner:${owner.color};--owner-light:${owner.colorLight}"`;
@@ -556,7 +764,7 @@ export function renderGameShell(state, uiState = {}) {
       : "";
 
     return `
-      <div class="tile ${extraClass} ${isActivePos ? "active-pos" : ""}"${style} data-tile-index="${idx}" title="${escapeHtml(tile.fullName)}">
+      <div class="tile ${extraClass} ${isActivePos ? "active-pos" : ""}"${style}${setAttr} data-tile-index="${idx}" title="${escapeHtml(tile.fullName)}">
         ${inner}
         ${tokenHTML}
       </div>
@@ -564,33 +772,38 @@ export function renderGameShell(state, uiState = {}) {
   });
 
   const [d1, d2] = state.lastDice;
+  const diceStale = !current.isAI && !state.rolledThisTurn && !diceRolling && !uiState.moving && state.phase === "rolling";
 
-  let turnActionsHTML = "";
-  if (state.phase === "pregame") {
-    turnActionsHTML = `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">Resolving pre-game career bonuses…</span>`;
-  } else if (state.phase === "ended") {
-    const winner = getPlayerById(state, state.winnerId);
-    turnActionsHTML = `<button class="btn btn-primary btn-sm" id="btn-show-victory">🏆 Winner: ${escapeHtml(winner?.name || "")}</button>
-      <button class="btn btn-ghost btn-sm" id="btn-replay-night">📺 Replay Election Night</button>`;
-  } else if (current.isAI) {
-    turnActionsHTML = `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">🤖 ${escapeHtml(current.name)} is campaigning…</span>`;
-  } else if (diceRolling) {
-    turnActionsHTML = `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">Rolling…</span>`;
-  } else if (uiState.moving) {
-    turnActionsHTML = `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">Moving…</span>`;
-  } else if (!state.rolledThisTurn) {
-    if (current.inJail) {
-      turnActionsHTML = `
-        <button class="btn btn-crimson btn-sm" id="btn-jail-pay" ${current.cash < 50 ? "disabled" : ""}>Pay $50M Bail</button>
-        ${current.pardonCards > 0 ? `<button class="btn btn-emerald btn-sm" id="btn-jail-pardon">Use Pardon (${current.pardonCards})</button>` : ""}
-        <button class="btn btn-primary btn-sm" id="btn-roll">Roll Doubles to Escape</button>
-      `;
-    } else {
-      turnActionsHTML = `<button class="btn btn-primary" id="btn-roll">🎲 Roll Dice</button>`;
+  const makeTurnActions = (compact = false) => {
+    if (state.phase === "pregame") {
+      return `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">Resolving pre-game bonuses…</span>`;
     }
-  } else {
-    turnActionsHTML = `<button class="btn btn-navy" id="btn-end-turn">End Turn →</button>`;
-  }
+    if (state.phase === "ended") {
+      const winner = getPlayerById(state, state.winnerId);
+      return `<button class="btn btn-primary btn-sm" data-turn-action="show-victory">🏆 ${escapeHtml(winner?.name || "")}</button>
+        <button class="btn btn-ghost btn-sm" data-turn-action="replay-night">📺 Replay</button>`;
+    }
+    if (current.isAI) {
+      return `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">🤖 ${escapeHtml(current.name)} is campaigning…</span>`;
+    }
+    if (diceRolling) {
+      return `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">Rolling…</span>`;
+    }
+    if (uiState.moving) {
+      return `<span style="font-size:12.5px;font-weight:700;color:var(--muted)">Moving…</span>`;
+    }
+    if (!state.rolledThisTurn) {
+      if (current.inJail) {
+        return `
+          <button class="btn btn-crimson btn-sm" data-turn-action="jail-pay" ${current.cash < 50 ? "disabled" : ""}>Bail $50M</button>
+          ${current.pardonCards > 0 ? `<button class="btn btn-emerald btn-sm" data-turn-action="jail-pardon">Pardon (${current.pardonCards})</button>` : ""}
+          <button class="btn btn-primary btn-sm" data-turn-action="roll">Roll Doubles</button>
+        `;
+      }
+      return `<button class="btn btn-primary ${compact ? "btn-sm" : ""}" data-turn-action="roll">🎲 Roll Dice${compact ? "" : ` <kbd class="keycap">Space</kbd>`}</button>`;
+    }
+    return `<button class="btn btn-navy ${compact ? "btn-sm" : ""}" data-turn-action="end-turn">End Turn →${compact ? "" : ` <kbd class="keycap">Space</kbd>`}</button>`;
+  };
 
   const sidebarPlayers = state.players
     .map((p) => {
@@ -600,29 +813,31 @@ export function renderGameShell(state, uiState = {}) {
       const persona = getPersonality(p);
       const grudge = getTopGrudge(p);
       const mate = getMate(p);
+      const stopsLeft = p.firstLap ? stopsUntilHome(p) : 0;
       return `
         <div class="player-card ${isCur ? "active" : ""}" style="--p-color:${p.color}">
           <div class="pc-top">
             <div>
               <div class="pc-name">${p.careerIcon} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>
-              <div class="pc-career">${p.careerName} • ${statesWon.length} state(s) won</div>
+              <div class="pc-career">${p.careerName} • ${statesWon.length} state${statesWon.length === 1 ? "" : "s"} won</div>
             </div>
             <div class="pc-ev">${ev} / ${state.targetEV}</div>
           </div>
           <div class="ev-bar"><span style="width:${pct}%"></span></div>
           <div class="pc-stats">
             <span>💰 ${formatMoney(p.cash)}</span>
-            <span>📶 Lv.${p.networking} (${formatMoney(getNetworkingIncome(p))})</span>
+            <span title="FEC Quarter payday income">📶 Lv.${p.networking} (${formatMoney(getNetworkingIncome(p))})</span>
             <span title="Approval changes endorsement prices and contest rolls">📊 ${p.approval >= 0 ? "+" : ""}${p.approval} ${getApprovalTier(p.approval).name}</span>
-            <span>🔄 Lap ${p.laps}</span>
-            <span>🤝 ${p.tradePermits}</span>
+            <span title="FEC Quarter paydays completed">💵 FEC ×${p.laps}</span>
+            <span title="Trade Permits remaining">🤝 ${p.tradePermits}</span>
           </div>
           <div class="pc-badges">
+            ${frontrunnerId === p.id ? `<span class="mini-badge grudge" title="Crossed 70% target EV with a wide lead: challengers get +1 on Contest rolls">🔦 Frontrunner</span>` : ""}
             ${persona ? `<span class="mini-badge" title="${persona.summary}">${persona.icon} ${persona.title}</span>` : ""}
             ${grudge ? `<span class="mini-badge grudge" title="Grudges make a bot likelier to contest that rival and harder to trade with">${grudge.level >= 4 ? "🤬 Furious" : grudge.level >= 2 ? "😠 Angry" : "😒 Annoyed"} at ${escapeHtml(getPlayerById(state, grudge.rivalId).name.replace(/^You$/, "you"))}</span>` : ""}
             ${p.goalsDone?.length ? `<span class="mini-badge goal" title="Finished: ${p.goalsDone.map((id) => GOAL_MAP[id].name).join(", ")}">🎯 ${p.goalsDone.length} goal${p.goalsDone.length > 1 ? "s" : ""} done</span>` : ""}
             ${p.homeState ? `<span class="mini-badge">🏠 ${STATES[p.homeState].name}</span>` : ""}
-            ${p.firstLap ? `<span class="mini-badge vp">First lap: buying in the ${REGIONS[p.homeRegion].name} only</span>` : ""}
+            ${p.firstLap ? `<span class="mini-badge vp" title="Circle back to ${STATES[p.homeState].name} to unlock nationwide buying and Contests">🔒 Home Loop: ${REGIONS[p.homeRegion].name} only${stopsLeft ? ` (${stopsLeft} stops left)` : ""}</span>` : ""}
             ${p.inJail ? `<span class="mini-badge jail">JAILED</span>` : ""}
             ${mate ? `<span class="mini-badge vp" title="${mate.perk} ${mate.drawback}">🤝 ${mate.name}${p.ticket ? ` of ${STATES[p.ticket.homeState].name}` : ""}</span>` : ""}
             ${p.protestCards > 0 ? `<span class="mini-badge">📢 Protest ×${p.protestCards}</span>` : ""}
@@ -647,35 +862,63 @@ export function renderGameShell(state, uiState = {}) {
 
   const trackerHTML = renderSetTrackerHTML(state);
   const contestBlock = getContestBlock(state, current);
+  const buildInfo = getBuildActionInfo(state, current);
+  const guidedHint = getActiveGuidedHint(state, current);
+  const hintHTML = guidedHint
+    ? `<div class="guided-tip"><span>${escapeHtml(guidedHint.text)}</span><button type="button" class="guided-tip-close" data-dismiss-hint="${guidedHint.id}" aria-label="Dismiss tip">×</button></div>`
+    : "";
 
-  const anyBuildable =
-    !current.isAI && PROPERTIES.some((prop) => canBuildOnProperty(state, current.id, prop.id).ok);
+  const diceBoxHTML = `
+    <div class="dice-box" title="${diceStale ? "Your turn — roll the dice" : `Last roll: ${d1} + ${d2}`}">
+      <div class="die ${diceRolling ? "rolling" : ""} ${diceStale ? "stale" : ""}">${diceStale ? "?" : d1}</div>
+      <div class="die ${diceRolling ? "rolling" : ""} ${diceStale ? "stale" : ""}">${diceStale ? "?" : d2}</div>
+    </div>`;
 
   return `
     <header class="topbar">
-      <div class="brand">
-        <span style="font-size:24px">🗳️</span>
-        <div>
-          <div class="brand-title">Campaign: The Game</div>
-          <div class="brand-sub">The Race to ${state.targetEV} EV • ${state.options.mode === "blitz" ? "Blitz" : "Standard"}</div>
+      <div class="topbar-row">
+        <div class="brand">
+          <span style="font-size:22px">🗳️</span>
+          <div>
+            <div class="brand-title">Campaign: The Game</div>
+            <div class="brand-sub">The Race to ${state.targetEV} EV • ${state.options.mode === "blitz" ? "Blitz" : "Standard"}</div>
+          </div>
+        </div>
+        <div class="topbar-stats">
+          <span class="stat-chip">Round ${state.round}${state.options.electionRound ? ` of ${state.options.electionRound}` : ""}</span>
+          ${state.phase !== "ended" && getRoundsLeft(state) <= 10 ? `<span class="stat-chip election">🗳️ ${getRoundsLeft(state) === 1 ? "Final round!" : `Election Day: ${getRoundsLeft(state)} rounds left`}</span>` : ""}
+          ${debateIn !== null && state.phase !== "ended" ? `<span class="stat-chip">🎤 Debate in ${debateIn} round${debateIn === 1 ? "" : "s"}</span>` : ""}
+          ${conventionIn !== null && conventionIn <= 10 && state.phase !== "ended" ? `<span class="stat-chip">🎪 Convention in ${conventionIn} round${conventionIn === 1 ? "" : "s"}</span>` : ""}
+          <span class="stat-chip pot">🎉 Donor Ball: ${formatMoney(state.donorBallPot)}</span>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-sm btn-ghost" style="color:#fff;border-color:rgba(255,255,255,.3)" id="btn-open-rules">Rules</button>
+          <button class="btn btn-sm btn-ghost" style="color:#fff;border-color:rgba(255,255,255,.3)" id="btn-toggle-mute" aria-label="Toggle sound">${isMuted() ? "🔇" : "🔊"}</button>
+          <button class="btn btn-sm btn-crimson" id="btn-new-game">New Game</button>
         </div>
       </div>
-      <div class="topbar-stats">
-        <span class="stat-chip">Round ${state.round}${state.options.electionRound ? ` of ${state.options.electionRound}` : ""}</span>
-        ${state.phase !== "ended" && getRoundsLeft(state) <= 10 ? `<span class="stat-chip election">🗳️ ${getRoundsLeft(state) === 1 ? "Final round!" : `Election Day: ${getRoundsLeft(state)} rounds left`}</span>` : ""}
-        ${debateIn !== null && state.phase !== "ended" ? `<span class="stat-chip">🎤 Debate in ${debateIn} round${debateIn === 1 ? "" : "s"}</span>` : ""}
-        ${conventionIn !== null && conventionIn <= 10 && state.phase !== "ended" ? `<span class="stat-chip">🎪 Convention in ${conventionIn} round${conventionIn === 1 ? "" : "s"}</span>` : ""}
-        <span class="stat-chip">Target: ${state.targetEV} EV</span>
-        <span class="stat-chip pot">🎉 Donor Ball: ${formatMoney(state.donorBallPot)}</span>
-      </div>
-      <div class="topbar-actions">
-        <button class="btn btn-sm btn-ghost" style="color:#fff;border-color:rgba(255,255,255,.3)" id="btn-open-rules">Rules</button>
-        <button class="btn btn-sm btn-ghost" style="color:#fff;border-color:rgba(255,255,255,.3)" id="btn-toggle-mute">${isMuted() ? "🔇" : "🔊"}</button>
-        <button class="btn btn-sm btn-crimson" id="btn-new-game">New Game</button>
-      </div>
+      ${renderRaceStrip(state)}
     </header>
 
-    <main class="game-layout">
+    <nav class="mobile-tabs" aria-label="Campaign views">
+      <button type="button" class="mobile-tab ${mobileTab === "map" ? "active" : ""}" data-mobile-tab="map">🗺️ Map</button>
+      <button type="button" class="mobile-tab ${mobileTab === "board" ? "active" : ""}" data-mobile-tab="board">🛣️ Board</button>
+      <button type="button" class="mobile-tab ${mobileTab === "rivals" ? "active" : ""}" data-mobile-tab="rivals">👥 Rivals</button>
+      <button type="button" class="mobile-tab ${mobileTab === "actions" ? "active" : ""}" data-mobile-tab="actions">⚡ Actions</button>
+      <button type="button" class="mobile-tab ${mobileTab === "wire" ? "active" : ""}" data-mobile-tab="wire">📰 Wire</button>
+    </nav>
+
+    <main class="game-layout" data-mobile-tab="${mobileTab}">
+      <section class="mobile-map-view">
+        ${hintHTML}
+        <div class="mobile-map-card">
+          ${renderUSMapSVG(state, true)}
+        </div>
+        ${renderNewsTicker(state)}
+        ${renderMobileTrailStrip(state, current)}
+        ${renderRegionBar(state)}
+      </section>
+
       <div class="board-wrap">
         <div class="board-grid">
           ${renderBoardTiles(tiles)}
@@ -690,6 +933,8 @@ export function renderGameShell(state, uiState = {}) {
               </div>
             </div>
 
+            ${hintHTML}
+
             <div class="map-container">
               ${renderUSMapSVG(state, true)}
               <div class="hover-lens" id="hover-lens"></div>
@@ -698,22 +943,19 @@ export function renderGameShell(state, uiState = {}) {
             ${renderNewsTicker(state)}
             ${renderRegionBar(state)}
 
-            <div class="turn-banner" style="border-left-color:${current.color}">
+            <div class="turn-banner desktop-turn-banner" style="border-left-color:${current.color}">
               <div class="turn-who">
                 <span class="turn-dot" style="background:${current.color}"></span>
                 <div>
                   <div style="font-weight:800;font-size:13.5px">${escapeHtml(current.name)} <span style="font-weight:600;color:var(--muted)">• ${current.careerName}</span></div>
-                  <div style="font-size:11.5px;color:var(--muted)">Tile: <strong>${escapeHtml(BOARD_TILES[current.position].fullName)}</strong> • Lap income ${formatMoney(lapIncome)}</div>
+                  <div style="font-size:11.5px;color:var(--muted)">Tile: <strong>${escapeHtml(BOARD_TILES[current.position].fullName)}</strong> • Payday ${formatMoney(lapIncome)}</div>
                 </div>
               </div>
 
-              <div class="dice-box">
-                <div class="die ${diceRolling ? "rolling" : ""}">${d1}</div>
-                <div class="die ${diceRolling ? "rolling" : ""}">${d2}</div>
-              </div>
+              ${diceBoxHTML}
 
               <div class="turn-actions">
-                ${turnActionsHTML}
+                ${makeTurnActions(false)}
               </div>
             </div>
           </section>
@@ -721,25 +963,25 @@ export function renderGameShell(state, uiState = {}) {
       </div>
 
       <aside class="sidebar">
-        <div class="panel">
+        <div class="panel panel-candidates">
           <h3>Candidates</h3>
           ${sidebarPlayers}
         </div>
 
         ${renderGoalPanel(state, current, uiState.moving || diceRolling)}
 
-        <div class="panel">
+        <div class="panel panel-actions">
           <h3>Campaign Actions</h3>
           <div class="quick-actions">
-            <button class="btn btn-sm btn-navy" id="btn-open-build" ${!anyBuildable || state.phase === "ended" ? "disabled" : ""}>🏗️ Build Centers</button>
-            <button class="btn btn-sm btn-emerald" id="btn-upgrade-net" ${!canUpgradeNet ? "disabled" : ""}>
+            <button class="btn btn-sm btn-navy" id="btn-open-build" title="${escapeHtml(buildInfo.tooltip)}" ${!buildInfo.enabled ? "disabled" : ""}>${buildInfo.label}</button>
+            <button class="btn btn-sm btn-emerald" id="btn-upgrade-net" title="${escapeHtml(netTooltip)}" ${!canUpgradeNet ? "disabled" : ""}>
               📶 Net +1 ${current.networking < 3 ? `(${formatMoney(NETWORKING_UPGRADE_COST[current.networking])})` : "(MAX)"}
             </button>
-            <button class="btn btn-sm btn-navy" id="btn-open-trade" ${current.isAI || current.tradedThisTurn || current.tradePermits <= 0 || state.phase === "ended" ? "disabled" : ""}>🤝 Trade (${current.tradePermits})</button>
+            <button class="btn btn-sm btn-navy" id="btn-open-trade" title="${escapeHtml(tradeTooltip)}" ${tradeDisabled ? "disabled" : ""}>🤝 Trade (${current.tradePermits})</button>
             <button class="btn btn-sm btn-ghost" id="btn-open-props">📋 My Properties</button>
             ${
               state.options.contests
-                ? `<button class="btn btn-sm btn-crimson" id="btn-open-contest" style="grid-column:span 2" title="${contestBlock || ""}" ${current.isAI || contestBlock || uiState.moving || diceRolling ? "disabled" : ""}>⚔️ ${!current.isAI && (state.options.homeStart ? current.firstLap : current.laps < 1) ? "Contest (after your first lap)" : "Contest an Endorsement"}</button>`
+                ? `<button class="btn btn-sm btn-crimson" id="btn-open-contest" style="grid-column:span 2" title="${escapeHtml(contestBlock || "Contest a rival's endorsement")}" ${current.isAI || contestBlock || uiState.moving || diceRolling ? "disabled" : ""}>⚔️ ${!current.isAI && (state.options.homeStart ? current.firstLap : current.laps < 1) ? "Contest (after Home Loop)" : "Contest an Endorsement"}</button>`
                 : ""
             }
             ${
@@ -753,9 +995,10 @@ export function renderGameShell(state, uiState = {}) {
                 : ""
             }
           </div>
+          ${buildInfo.hint ? `<div class="action-hint">${escapeHtml(buildInfo.hint)}</div>` : ""}
         </div>
 
-        <div class="panel">
+        <div class="panel panel-wire">
           <div class="sidebar-tabs">
             <button class="tab-btn ${sidebarTab === "wire" ? "active" : ""}" data-sidebar-tab="wire">📰 Wire</button>
             <button class="tab-btn ${sidebarTab === "tracker" ? "active" : ""}" data-sidebar-tab="tracker">🎨 Sets</button>
@@ -763,11 +1006,25 @@ export function renderGameShell(state, uiState = {}) {
           ${
             sidebarTab === "wire"
               ? `<div class="log-list">${logHTML}</div>`
-              : `<div class="log-list">${trackerHTML}</div>`
+              : `<div class="log-list tracker-list">${trackerHTML}</div>`
           }
         </div>
       </aside>
     </main>
+
+    <div class="turn-banner mobile-turn-dock" style="border-left-color:${current.color}">
+      <div class="turn-who">
+        <span class="turn-dot" style="background:${current.color}"></span>
+        <div style="min-width:0">
+          <div class="mobile-turn-name">${escapeHtml(current.name)} <span style="font-weight:600;color:var(--muted)">• ${formatMoney(current.cash)}</span></div>
+          <div class="mobile-turn-tile">${escapeHtml(BOARD_TILES[current.position].label)} • Payday ${formatMoney(lapIncome)}</div>
+        </div>
+      </div>
+      ${diceBoxHTML}
+      <div class="turn-actions">
+        ${makeTurnActions(true)}
+      </div>
+    </div>
   `;
 }
 
@@ -782,14 +1039,44 @@ function renderSetTrackerHTML(state) {
           return `<span class="tracker-dot" style="background:${owner ? owner.color : "#e2e8f0"}" title="${escapeHtml(p.name)}: ${owner ? escapeHtml(owner.name) : "Unclaimed"}"></span>`;
         })
         .join("");
+      const builtCount = props.reduce((n, p) => n + (state.ownership[p.id].hasHQ ? 5 : state.ownership[p.id].centers), 0);
       return `
-        <div class="tracker-row" style="--set-color:${set.color}">
-          <strong>${set.name.replace(" Set", "")}</strong>
+        <button type="button" class="tracker-row" data-set-id="${set.id}" style="--set-color:${set.color}" title="Click to inspect ${set.name} • Hover to highlight on map">
+          <strong>${set.name.replace(" Set", "")}${builtCount > 0 ? ` <small class="tracker-built">🏗${builtCount}</small>` : ""}</strong>
           <div class="tracker-dots">${dots}</div>
-        </div>
+        </button>
       `;
     })
     .join("");
+}
+
+export function renderSetInspector(state, setId) {
+  const set = PROPERTY_SETS[setId];
+  const props = getSetProperties(setId);
+  const owners = new Set(props.map((p) => state.ownership[p.id].ownerId));
+  const fullOwner = owners.size === 1 && !owners.has(null) ? getPlayerById(state, [...owners][0]) : null;
+  const cards = props
+    .map((prop) => {
+      const slot = state.ownership[prop.id];
+      const owner = slot.ownerId ? getPlayerById(state, slot.ownerId) : null;
+      const st = STATES[prop.state];
+      return `
+        <div class="prop-item" style="--set-color:${set.color}">
+          <strong>${prop.name}</strong>
+          <span style="color:var(--muted)">${st.name} (${st.ev} EV) • Cost ${formatMoney(prop.cost)}</span>
+          <span style="color:${owner ? owner.color : "var(--emerald)"};font-weight:700">
+            ${owner ? `Held by ${escapeHtml(owner.name)}` : "Unclaimed"}
+          </span>
+          <span>${slot.mortgaged ? "🏦 Mortgaged" : slot.hasHQ ? "🏢 Campaign HQ" : `${slot.centers}/4 Centers`} • Center ${formatMoney(prop.centerCost)}</span>
+        </div>`;
+    })
+    .join("");
+  return `
+    <p style="margin-top:0;font-size:13.5px">
+      <strong>${set.name}</strong> has <strong>${props.length} endorsements</strong>.
+      ${fullOwner ? `Complete set held by <strong style="color:${fullOwner.color}">${escapeHtml(fullOwner.name)}</strong>—eligible for Campaign Centers &amp; HQs.` : "Own all endorsements in this color band to unlock Campaign Centers &amp; HQs."}
+    </p>
+    <div class="list-grid">${cards}</div>`;
 }
 
 export function renderDeedCard(state, propertyId) {
@@ -915,7 +1202,7 @@ function renderGoalPanel(state, current, busy) {
     <button class="btn btn-sm btn-ghost" id="btn-swap-goal" ${canSwap ? "" : "disabled"}>Swap for a new goal (${formatMoney(GOAL_SWAP_COST)})</button>`;
   return `
     <div class="panel goal-panel">
-      <h3>🤫 ${humans.length > 1 ? `${escapeHtml(player.name)}'s Secret Goal` : "Your Secret Goal"}</h3>
+      <h3>🤫 ${humans.length > 1 ? `${escapeHtml(possessive(player))} Secret Goal` : "Your Secret Goal"}</h3>
       ${humans.length > 1 ? `<details><summary>Tap to peek</summary>${body}</details>` : body}
     </div>`;
 }
@@ -970,7 +1257,7 @@ export function renderHomeBody(state, player, offers) {
     <p style="font-size:13.5px"><strong>Your first lap:</strong> you can only buy endorsements in the <strong>${region}</strong>. Get back around to ${home.name} and the whole country opens up.</p>
     <h4 style="margin:12px 0 6px">Your starting offers${extra > 0 ? ` (${extra} extra from your ${player.careerName} career)` : ""}</h4>
     <p style="margin:0 0 8px;font-size:12.5px;color:var(--muted)">Buy any you like, from any region. You have ${formatMoney(player.cash)}.</p>
-    <div class="list-grid">${cards}</div>`;
+    <div class="list-grid ${offers.length === 4 || offers.length === 2 ? "cols-2" : ""}">${cards}</div>`;
 }
 
 export function renderBuildModalBody(state, player) {
@@ -1024,7 +1311,7 @@ export function renderContestBody(state, player) {
   const items = targets
     .map(({ prop, check, odds, change }) => {
       const owner = getPlayerById(state, state.ownership[prop.id].ownerId);
-      const { attack, defense } = getContestBonuses(state, player, prop.id);
+      const { attack, defense, scrutiny } = getContestBonuses(state, player, prop.id);
       const effects = state.players
         .filter((p) => change[p.id])
         .map((p) => `${p.id === player.id ? "You" : escapeHtml(p.name)} ${signed(change[p.id])} EV`)
@@ -1034,16 +1321,16 @@ export function renderContestBody(state, player) {
           <strong>${prop.name}</strong>
           <span style="color:${owner.color};font-weight:700">Held by ${escapeHtml(owner.name)}</span>
           <span>${effects ? `If you win: <strong>${effects}</strong>` : `<span style="color:var(--muted)">No EV change on its own</span>`}</span>
-          <span style="color:var(--muted)">Rolls: you ${signed(attack)}, them ${signed(defense)}</span>
-          <button class="btn btn-sm btn-crimson" data-contest="${prop.id}" ${check.ok ? "" : "disabled"}>
-            ${check.ok ? `Contest for ${formatMoney(getContestCost(state, player, prop.id))} (${Math.round(odds * 100)}% chance)` : check.reason}
+          <span style="color:var(--muted)">Rolls: you ${signed(attack)}, them ${signed(defense)}${scrutiny ? ` • <strong style="color:var(--crimson)">🔦 +1 Scrutiny</strong>` : ""}</span>
+          <button class="btn btn-sm btn-crimson contest-btn" data-contest="${prop.id}" ${check.ok ? "" : "disabled"}>
+            ${check.ok ? `Contest • ${formatMoney(getContestCost(state, player, prop.id))} (${Math.round(odds * 100)}%)` : check.reason}
           </button>
         </div>`;
     })
     .join("");
   return `
-    <p style="margin-top:0;font-size:12.5px;color:var(--muted)">Costs the cash shown plus <strong>${CONTEST_APPROVAL_COST} Approval</strong>, win or lose. Higher roll takes it and ties go to the defender. One contest per turn.</p>
-    <div class="list-grid">${items}</div>`;
+    <p style="margin-top:0;font-size:12.5px;color:var(--muted)">Costs the cash shown plus <strong>${CONTEST_APPROVAL_COST} Approval</strong> (win or lose). Higher roll takes it and ties go to the defender. One contest per turn.</p>
+    <div class="list-grid contest-grid">${items}</div>`;
 }
 
 export function renderContestResult(state, r) {
@@ -1071,7 +1358,7 @@ export function renderContestResult(state, r) {
     <p style="text-align:center;font-size:16px;font-weight:800;margin-bottom:4px">
       ${r.won ? `${prop.name} switches from ${escapeHtml(defender.name)} to ${escapeHtml(attacker.name)}!` : `${prop.name} stays with ${escapeHtml(defender.name)}${r.attackTotal === r.defenseTotal ? " on a tie" : ""}.`}
     </p>
-    ${stateWinner ? `<p style="text-align:center;margin:4px 0;font-weight:700;color:${stateWinner.color}">⭐ ${st.name} (${st.ev} EV) now belongs to ${escapeHtml(stateWinner.name)}</p>` : ""}
+    ${stateWinner ? `<p style="text-align:center;margin:4px 0;font-weight:700;color:${stateWinner.color}">⭐ ${st.name} (${st.ev} EV) now belongs to ${escapeHtml(stateWinner.name)}${r.byTiebreaker ? " (Governor tiebreaker)" : ""}</p>` : ""}
     <p style="text-align:center;margin:4px 0;font-size:12.5px;color:var(--muted)">${escapeHtml(attacker.name)}: -${formatMoney(r.cost)}, -${CONTEST_APPROVAL_COST} Approval${r.won ? ` • ${escapeHtml(defender.name)}: +1 Approval` : ""}</p>`;
 }
 

@@ -36,10 +36,26 @@ export const DEFAULT_OPTIONS = {
   mapNews: true,          // headlines change the rules in part of the country for a few rounds
   approvalPrices: true,   // approval changes what endorsements cost
   swingStates: true,      // split states go to whoever holds the most endorsements
+  frontrunnerScrutiny: true, // challengers get +1 contest roll bonus vs. a runaway frontrunner
+  guidedHints: true,      // contextual one-time tips during a campaign
   aiDifficulty: "competitive", // "casual" | "competitive" | "cutthroat"
   speed: "normal",        // "normal" | "fast"
   disabledCards: [],      // card IDs excluded from decks
 };
+
+export function isYou(playerOrName) {
+  const name = typeof playerOrName === "string" ? playerOrName : playerOrName?.name;
+  return (name || "").trim().toLowerCase() === "you";
+}
+
+export function verb(playerOrName, singular, plural) {
+  return isYou(playerOrName) ? plural : singular;
+}
+
+export function possessive(playerOrName) {
+  const name = typeof playerOrName === "string" ? playerOrName : playerOrName?.name || "";
+  return isYou(name) ? "Your" : `${name}'s`;
+}
 
 export function shuffle(arr) {
   const a = [...arr];
@@ -203,6 +219,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
     evHistory: [],
     inspireCardDef: INSPIRE_CARD,
     aiTradeCooldown: 0,
+    hintsShown: {},
   };
 
   // Home states come from different regions, so candidates start spread across the country
@@ -264,7 +281,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
     `The Race: 2016 Edition (${options.mode === "blitz" ? "Blitz" : "Standard"} — target ${options.targetEV} EV) begins!`
   );
   if (senatorIdx >= 0) {
-    addLog(state, `${players[0].name} (${players[0].careerName}) goes first!`);
+    addLog(state, `${players[0].name} (${players[0].careerName}) ${verb(players[0], "goes", "go")} first!`);
   }
   return state;
 }
@@ -312,23 +329,43 @@ export function getCompletedSets(state, playerId) {
   return setIds.filter((setId) => ownsFullSet(state, playerId, setId));
 }
 
-export function getStateControl(state, stateCode) {
+export function getStateControlDetail(state, stateCode) {
   const props = getStateProperties(stateCode);
   const owners = new Set(props.map((p) => state.ownership[p.id].ownerId));
   if (owners.size === 1) {
     const [only] = owners;
-    return only; // playerId or null
+    return { ownerId: only, byTiebreaker: false }; // playerId or null
   }
   if (state.options?.swingStates && !owners.has(null)) {
     // Swing state: most endorsements wins, and holding the governor breaks ties
-    const counts = {};
+    const rawCounts = {};
+    const weighted = {};
     for (const p of props) {
       const oid = state.ownership[p.id].ownerId;
-      counts[oid] = (counts[oid] || 0) + (p.role === "governor" ? 1.5 : 1);
+      rawCounts[oid] = (rawCounts[oid] || 0) + 1;
+      weighted[oid] = (weighted[oid] || 0) + (p.role === "governor" ? 1.5 : 1);
     }
-    return Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+    const ranked = Object.keys(weighted).sort((a, b) => weighted[b] - weighted[a]);
+    const winnerId = ranked[0];
+    const byTiebreaker = ranked.length > 1 && rawCounts[winnerId] === rawCounts[ranked[1]];
+    return { ownerId: winnerId, byTiebreaker };
   }
-  return "mixed";
+  return { ownerId: "mixed", byTiebreaker: false };
+}
+
+export function getStateControl(state, stateCode) {
+  return getStateControlDetail(state, stateCode).ownerId;
+}
+
+// Frontrunner scrutiny activates once the leader crosses 70% of the target EV and leads #2 by 35+ EV
+export function getFrontrunnerId(state) {
+  if (state.options?.frontrunnerScrutiny === false || state.players.length < 2) return null;
+  const standings = getStandings(state);
+  const threshold = Math.round(state.targetEV * 0.7);
+  if (standings[0].ev >= threshold && standings[0].ev - standings[1].ev >= 35) {
+    return standings[0].p.id;
+  }
+  return null;
 }
 
 // Who would control a property's state if playerId owned that property?
@@ -448,7 +485,7 @@ export function checkVictory(state) {
   state.endReason = "electoral";
   state.phase = "ended";
   recordEvSnapshot(state);
-  addLog(state, `🏆 ${p.name} reaches ${ev} Electoral Votes and WINS THE PRESIDENCY!`, "victory");
+  addLog(state, `🏆 ${p.name} ${verb(p, "reaches", "reach")} ${ev} Electoral Votes and ${verb(p, "WINS", "WIN")} THE PRESIDENCY!`, "victory");
   return p;
 }
 
@@ -459,7 +496,7 @@ export function holdElection(state) {
   state.endReason = "election_day";
   state.phase = "ended";
   recordEvSnapshot(state);
-  addLog(state, `🗳️ ELECTION DAY! The polls close and ${p.name} WINS THE PRESIDENCY with ${ev} Electoral Votes!`, "victory");
+  addLog(state, `🗳️ ELECTION DAY! The polls close and ${p.name} ${verb(p, "WINS", "WIN")} THE PRESIDENCY with ${ev} Electoral Votes!`, "victory");
   return p;
 }
 

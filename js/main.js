@@ -1,13 +1,13 @@
 // Main application controller for Campaign: The Game (v2)
 
 import { BOARD_TILES } from "./data/board.js";
-import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS } from "./data/properties.js";
+import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS, getSetProperties } from "./data/properties.js";
 import { REGIONS, REGION_OF } from "./data/regions.js";
 import { STATES } from "./data/states.js";
 import { GOALS, GOAL_APPROVAL, GOAL_MAP, GOAL_SWAP_COST } from "./data/goals.js";
 import { NEWS_STORIES } from "./data/news.js";
 import { PERSONALITIES } from "./data/personalities.js";
-import { MATE_HOME_BONUS, MATE_MAP, NETWORKING_INCOME, RUNNING_MATES } from "./data/careers.js";
+import { MATE_HOME_BONUS, MATE_MAP, NETWORKING_INCOME, NETWORKING_UPGRADE_COST, RUNNING_MATES } from "./data/careers.js";
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS } from "./data/cards.js";
 import {
   DEFAULT_OPTIONS,
@@ -20,6 +20,7 @@ import {
   getCurrentPlayer,
   drawStartingOffers,
   getApprovalTier,
+  getNetworkingIncome,
   getPlayerById,
   getPlayerProperties,
   getPropertyRent,
@@ -29,8 +30,10 @@ import {
   hasSavedGame,
   isOpenTo,
   loadGameState,
+  possessive,
   previewStateControl,
   saveGameState,
+  verb,
 } from "./engine/state.js";
 import {
   advanceTurn,
@@ -98,6 +101,7 @@ import {
   renderRegionBody,
   renderRivalsBody,
   renderRouteBody,
+  renderSetInspector,
   renderSetupScreen,
   renderStateInspector,
   renderTickets,
@@ -120,10 +124,51 @@ let setupOptions = { ...DEFAULT_OPTIONS, disabledCards: [] };
 let gameState = null;
 let aiBusy = false;
 let lastQuipTurn = 0;
-let uiState = { sidebarTab: "wire", diceRolling: false, hoppingPlayerId: null, moving: false };
+let activeModalDismiss = null;
+let uiState = {
+  sidebarTab: "wire",
+  mobileTab: "map",
+  diceRolling: false,
+  hoppingPlayerId: null,
+  moving: false,
+  activePreset: "classic",
+  advancedOpen: false,
+};
 
 function init() {
+  bindKeyboardShortcuts();
   renderSetup();
+}
+
+function bindKeyboardShortcuts() {
+  document.addEventListener("keydown", (e) => {
+    const tag = e.target?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+    const modal = modalRoot.querySelector(".modal");
+    if (modal) {
+      if (e.key === "Escape" && activeModalDismiss) {
+        e.preventDefault();
+        activeModalDismiss();
+      } else if (e.key === "Enter") {
+        const footerBtns = modal.querySelectorAll(".modal-footer [data-modal-btn]:not(:disabled)");
+        if (footerBtns.length === 1) {
+          e.preventDefault();
+          footerBtns[0].click();
+        }
+      }
+      return;
+    }
+
+    if (e.code === "Space" && gameState && gameState.phase === "rolling" && !uiState.moving && !uiState.diceRolling) {
+      const current = getCurrentPlayer(gameState);
+      if (current?.isAI) return;
+      if (tag === "BUTTON") return;
+      e.preventDefault();
+      if (!gameState.rolledThisTurn) onHumanRoll();
+      else onHumanEndTurn();
+    }
+  });
 }
 
 // style: true or "state-win" for big news, "quip" for a bot talking
@@ -133,7 +178,7 @@ function showToast(msg, style = "") {
   el.className = `toast ${style === true ? "state-win" : style || ""}`;
   el.textContent = msg;
   toastContainer.appendChild(el);
-  while (toastContainer.children.length > 3) toastContainer.firstChild.remove(); // keep the map visible
+  while (toastContainer.children.length > 2) toastContainer.firstChild.remove(); // keep the board clear
   setTimeout(() => el.remove(), style ? 3800 : 2800);
 }
 
@@ -153,7 +198,7 @@ function renderSetup() {
       savedMeta = { round: saved.round, players: saved.players.length, targetEV: saved.targetEV };
     }
   }
-  appEl.innerHTML = renderSetupScreen(setupPlayers, setupOptions, savedMeta);
+  appEl.innerHTML = renderSetupScreen(setupPlayers, setupOptions, savedMeta, uiState);
 
   document.getElementById("btn-resume-save")?.addEventListener("click", () => {
     const saved = loadGameState();
@@ -179,6 +224,48 @@ function renderSetup() {
       if (setupPlayers.length > n) setupPlayers.length = n;
       renderSetup();
     });
+  });
+
+  appEl.querySelectorAll("[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const preset = btn.dataset.preset;
+      uiState.activePreset = preset;
+      const disabledCards = setupOptions.disabledCards;
+      if (preset === "classic") {
+        setupOptions = { ...DEFAULT_OPTIONS, disabledCards };
+      } else if (preset === "blitz") {
+        setupOptions = {
+          ...DEFAULT_OPTIONS,
+          mode: "blitz",
+          targetEV: BLITZ_TARGET,
+          startingPropsPerPlayer: 3,
+          electionRound: 45,
+          speed: "fast",
+          disabledCards,
+        };
+      } else if (preset === "chaos") {
+        setupOptions = {
+          ...DEFAULT_OPTIONS,
+          mode: "standard",
+          targetEV: 270,
+          startingPropsPerPlayer: 2,
+          electionRound: 30,
+          aiDifficulty: "cutthroat",
+          speed: "fast",
+          auctions: true,
+          contests: true,
+          debates: true,
+          mapNews: true,
+          frontrunnerScrutiny: true,
+          disabledCards,
+        };
+      }
+      renderSetup();
+    });
+  });
+
+  document.getElementById("setup-advanced")?.addEventListener("toggle", (e) => {
+    uiState.advancedOpen = e.target.open;
   });
 
   appEl.querySelectorAll("[data-setup-name]").forEach((inp) => {
@@ -208,6 +295,7 @@ function renderSetup() {
   });
 
   document.getElementById("opt-mode")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.mode = e.target.value;
     setupOptions.targetEV = e.target.value === "blitz" ? BLITZ_TARGET : 270;
     setupOptions.startingPropsPerPlayer = e.target.value === "blitz" ? 3 : 0;
@@ -215,36 +303,54 @@ function renderSetup() {
     renderSetup();
   });
   document.getElementById("opt-ai-diff")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.aiDifficulty = e.target.value;
   });
+  document.getElementById("opt-hints")?.addEventListener("change", (e) => {
+    setupOptions.guidedHints = e.target.value === "on";
+  });
+  document.getElementById("opt-scrutiny")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
+    setupOptions.frontrunnerScrutiny = e.target.value === "on";
+  });
   document.getElementById("opt-auctions")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.auctions = e.target.value === "on";
   });
   document.getElementById("opt-election")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.electionRound = Number(e.target.value);
   });
   document.getElementById("opt-home")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.homeStart = e.target.value === "on";
   });
   document.getElementById("opt-contests")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.contests = e.target.value === "on";
   });
   document.getElementById("opt-debates")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.debates = e.target.value === "on";
   });
   document.getElementById("opt-regions")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.regionBonus = e.target.value === "on";
   });
   document.getElementById("opt-goals")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.secretGoals = e.target.value === "on";
   });
   document.getElementById("opt-mates")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.runningMates = e.target.value === "on";
   });
   document.getElementById("opt-news")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.mapNews = e.target.value === "on";
   });
   document.getElementById("opt-swing")?.addEventListener("change", (e) => {
+    uiState.activePreset = "";
     setupOptions.swingStates = e.target.value === "on";
   });
   document.getElementById("opt-speed")?.addEventListener("change", (e) => {
@@ -315,43 +421,57 @@ function renderGame() {
     });
   });
 
-  document.getElementById("btn-roll")?.addEventListener("click", onHumanRoll);
-  document.getElementById("btn-end-turn")?.addEventListener("click", onHumanEndTurn);
-  document.getElementById("btn-jail-pay")?.addEventListener("click", () => {
-    const p = getCurrentPlayer(gameState);
-    if (p.cash >= 50) {
-      payToPot(gameState, p, 50, "Bail");
-      p.inJail = false;
-      p.jailTurns = 0;
-      playCash();
-      persist();
+  appEl.querySelectorAll("[data-mobile-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      uiState.mobileTab = btn.dataset.mobileTab;
       renderGame();
-    }
+    });
   });
-  document.getElementById("btn-jail-pardon")?.addEventListener("click", () => {
-    const p = getCurrentPlayer(gameState);
-    if (p.pardonCards > 0) {
-      p.pardonCards -= 1;
-      p.inJail = false;
-      p.jailTurns = 0;
-      addLog(gameState, `🪪 ${p.name} uses a Presidential Pardon to walk free!`, "special");
+
+  appEl.querySelectorAll("[data-dismiss-hint]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      gameState.hintsShown = { ...(gameState.hintsShown || {}), [btn.dataset.dismissHint]: true };
       persist();
       renderGame();
-    }
+    });
+  });
+
+  appEl.querySelectorAll("[data-turn-action]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const action = btn.dataset.turnAction;
+      if (action === "roll") onHumanRoll();
+      else if (action === "end-turn") onHumanEndTurn();
+      else if (action === "show-victory") openVictoryModal();
+      else if (action === "replay-night") openElectionNight();
+      else if (action === "jail-pay") {
+        const p = getCurrentPlayer(gameState);
+        if (p.cash >= 50) {
+          payToPot(gameState, p, 50, "Bail");
+          p.inJail = false;
+          p.jailTurns = 0;
+          playCash();
+          persist();
+          renderGame();
+        }
+      } else if (action === "jail-pardon") {
+        const p = getCurrentPlayer(gameState);
+        if (p.pardonCards > 0) {
+          p.pardonCards -= 1;
+          p.inJail = false;
+          p.jailTurns = 0;
+          addLog(gameState, `🪪 ${p.name} ${verb(p, "uses", "use")} a Presidential Pardon to walk free!`, "special");
+          persist();
+          renderGame();
+        }
+      }
+    });
   });
 
   document.getElementById("btn-open-build")?.addEventListener("click", openBuildModal);
-  document.getElementById("btn-upgrade-net")?.addEventListener("click", () => {
-    const p = getCurrentPlayer(gameState);
-    if (upgradeNetworking(gameState, p.id).ok) {
-      playCash();
-      persist();
-    }
-    renderGame();
-  });
+  document.getElementById("btn-upgrade-net")?.addEventListener("click", openNetworkingConfirmModal);
   document.getElementById("btn-open-contest")?.addEventListener("click", openContestModal);
   document.getElementById("btn-open-trade")?.addEventListener("click", openTradeModal);
-  document.getElementById("btn-open-props")?.addEventListener("click", openMyPropertiesModal);
+  document.getElementById("btn-open-props")?.addEventListener("click", () => openMyPropertiesModal());
   document.getElementById("btn-use-inspire")?.addEventListener("click", () => {
     const p = getCurrentPlayer(gameState);
     if (useInspireCard(gameState, p.id).ok) {
@@ -376,8 +496,34 @@ function renderGame() {
     renderGame();
     openGoalChoice(p, renderGame);
   });
-  document.getElementById("btn-show-victory")?.addEventListener("click", openVictoryModal);
-  document.getElementById("btn-replay-night")?.addEventListener("click", openElectionNight);
+
+  // Interactive Sets tab: hover highlights tiles & states on the board/map, click opens Set Inspector
+  const clearSetHighlight = () => {
+    appEl.querySelectorAll(".tile.set-highlight").forEach((el) => el.classList.remove("set-highlight"));
+    appEl.querySelectorAll(".us-map-svg.focus-set").forEach((m) => m.classList.remove("focus-set"));
+    appEl.querySelectorAll(".in-set").forEach((el) => el.classList.remove("in-set"));
+  };
+  appEl.querySelectorAll("[data-set-id]").forEach((row) => {
+    const setId = row.dataset.setId;
+    const setStates = new Set(getSetProperties(setId).map((p) => p.state));
+    row.addEventListener("mouseenter", () => {
+      appEl.querySelectorAll(`[data-tile-set="${setId}"]`).forEach((el) => el.classList.add("set-highlight"));
+      appEl.querySelectorAll(".us-map-svg").forEach((m) => {
+        m.classList.add("focus-set");
+        m.querySelectorAll("[data-state]").forEach((el) => el.classList.toggle("in-set", setStates.has(el.dataset.state)));
+      });
+    });
+    row.addEventListener("mouseleave", clearSetHighlight);
+    row.addEventListener("click", () => {
+      clearSetHighlight();
+      showModal({
+        title: `🎨 ${PROPERTY_SETS[setId].name}`,
+        body: renderSetInspector(gameState, setId),
+        wide: true,
+        buttons: [{ label: "Close", cls: "btn-navy" }],
+      });
+    });
+  });
 
   appEl.querySelectorAll("[data-news]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -439,14 +585,16 @@ function renderGame() {
   });
 
   // Region cards light up their states on the map
-  const map = appEl.querySelector(".us-map-svg");
+  const maps = appEl.querySelectorAll(".us-map-svg");
   appEl.querySelectorAll("[data-region]").forEach((el) => {
     const regionId = el.dataset.region;
     el.addEventListener("mouseenter", () => {
-      map.classList.add("focus-region");
-      map.querySelectorAll(".us-state-path").forEach((path) => path.classList.toggle("in-region", REGION_OF[path.dataset.state] === regionId));
+      maps.forEach((map) => {
+        map.classList.add("focus-region");
+        map.querySelectorAll(".us-state-path").forEach((path) => path.classList.toggle("in-region", REGION_OF[path.dataset.state] === regionId));
+      });
     });
-    el.addEventListener("mouseleave", () => map.classList.remove("focus-region"));
+    el.addEventListener("mouseleave", () => maps.forEach((map) => map.classList.remove("focus-region")));
     el.addEventListener("click", () => {
       showModal({
         title: `The ${REGIONS[regionId].name}`,
@@ -535,17 +683,35 @@ function withRoute(player, steps, onReady) {
   const options = getRouteOptions(player, fork);
   if (options.length === 1) {
     chooseRoute(gameState, player, fork, options[0].id);
+    if (!player.isAI) {
+      showToast(`🧭 Home Loop: auto-routed onto ${options[0].name} (${REGIONS[player.homeRegion].name} home region)`);
+    }
     return onReady();
   }
   uiState.moving = true;
   renderGame();
+  const clearPreview = () => {
+    appEl.querySelectorAll(".route-preview").forEach((el) => el.classList.remove("route-preview"));
+    appEl.querySelectorAll(".route-landing-preview").forEach((el) => el.classList.remove("route-landing-preview"));
+  };
   showModal({
     title: `🧭 ${escapeHtml(player.name)}: Pick Your Route`,
     body: renderRouteBody(gameState, player, fork, steps),
+    backdropCls: "route-backdrop",
     dismissible: false,
     onMount: (el) => {
       el.querySelectorAll("[data-route]").forEach((btn) => {
+        const preview = () => {
+          clearPreview();
+          appEl.querySelector(`[data-route-strip="${btn.dataset.route}"]`)?.classList.add("route-preview");
+          appEl.querySelector(`[data-tile-index="${btn.dataset.landing}"]`)?.classList.add("route-landing-preview");
+        };
+        btn.addEventListener("mouseenter", preview);
+        btn.addEventListener("focus", preview);
+        btn.addEventListener("mouseleave", clearPreview);
+        btn.addEventListener("blur", clearPreview);
         btn.addEventListener("click", () => {
+          clearPreview();
           uiState.moving = false;
           closeModal();
           chooseRoute(gameState, player, fork, btn.dataset.route);
@@ -829,56 +995,49 @@ function openAuctionModal(propertyId, onDone, intro = "") {
   const renderAuction = () => {
     const leader = leaderId ? getPlayerById(gameState, leaderId) : null;
     const humanLeads = Boolean(leader && !leader.isAI);
+    const humanBidders = getHumanBidders(propertyId).filter((hp) => hp.id !== leaderId);
     const body = `
       ${intro ? `<p style="margin-top:0;text-align:center">${escapeHtml(intro)}</p>` : ""}
       ${renderDeedCard(gameState, propertyId)}
-      <div style="text-align:center;margin:10px 0">
+      <div style="text-align:center;margin:10px 0 4px">
         <div style="font-size:13px;color:var(--muted)">${leader ? "Highest bid" : "No bids yet. Bidding starts from"}</div>
         <div style="font-size:28px;font-weight:900;color:var(--navy)">${formatMoney(price)}</div>
         ${leader ? `<div style="font-size:13px;font-weight:700;color:${leader.color}">${escapeHtml(leader.name)}</div>` : ""}
       </div>
-      <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px">
-        ${getHumanBidders(propertyId)
-          .filter((hp) => hp.id !== leaderId)
-          .map(
-            (hp) => `
-          <button class="btn btn-sm btn-emerald" data-bid="${hp.id}" ${hp.cash < price + BID_STEP ? "disabled" : ""}>
-            ${escapeHtml(hp.name)}: Bid ${formatMoney(price + BID_STEP)}
-          </button>`
-          )
-          .join("")}
-      </div>
     `;
+
+    const buttons = [
+      ...humanBidders.map((hp) => ({
+        label: `${escapeHtml(hp.name)}: Bid ${formatMoney(price + BID_STEP)}`,
+        cls: "btn-emerald",
+        disabled: hp.cash < price + BID_STEP,
+        onClick: () => {
+          leaderId = hp.id;
+          price += BID_STEP;
+          playCash();
+          letBotAnswer();
+          renderAuction();
+        },
+      })),
+      {
+        label: humanLeads ? `Sell to ${escapeHtml(leader.name)} (${formatMoney(price)})` : "Stop Bidding",
+        cls: humanLeads ? "btn-primary" : "btn-ghost",
+        onClick: () => {
+          // Once the humans drop out, the bots settle it between themselves
+          if (!humanLeads) ({ price, leaderId } = finishBotBidding(gameState, propertyId, price, leaderId));
+          const summary = settleAuction(propertyId, price, leaderId);
+          if (!humanLeads) showToast(summary);
+          persist();
+          onDone();
+        },
+      },
+    ];
 
     showModal({
       title: `🔨 Auction: ${prop.name}`,
       body,
       dismissible: false,
-      buttons: [
-        {
-          label: humanLeads ? `Sell to ${escapeHtml(leader.name)} (${formatMoney(price)})` : "Stop Bidding",
-          cls: humanLeads ? "btn-primary" : "btn-ghost",
-          onClick: () => {
-            // Once the humans drop out, the bots settle it between themselves
-            if (!humanLeads) ({ price, leaderId } = finishBotBidding(gameState, propertyId, price, leaderId));
-            const summary = settleAuction(propertyId, price, leaderId);
-            if (!humanLeads) showToast(summary);
-            persist();
-            onDone();
-          },
-        },
-      ],
-      onMount: (el) => {
-        el.querySelectorAll("[data-bid]").forEach((btn) => {
-          btn.addEventListener("click", () => {
-            leaderId = btn.dataset.bid;
-            price += BID_STEP;
-            playCash();
-            letBotAnswer();
-            renderAuction();
-          });
-        });
-      },
+      buttons,
     });
   };
 
@@ -918,7 +1077,7 @@ function onHumanRoll() {
       if (isDoubles) {
         player.inJail = false;
         player.jailTurns = 0;
-        addLog(gameState, `🎲 ${player.name} rolls doubles (${d1}+${d2}) and escapes Jail!`, "jail");
+        addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} doubles (${d1}+${d2}) and ${verb(player, "escapes", "escape")} Jail!`, "jail");
       } else {
         player.jailTurns += 1;
         if (player.jailTurns >= 3) {
@@ -926,7 +1085,7 @@ function onHumanRoll() {
           player.inJail = false;
           player.jailTurns = 0;
         } else {
-          addLog(gameState, `🎲 ${player.name} rolled ${d1}+${d2} (no doubles) and stays in Jail (${player.jailTurns}/3).`, "jail");
+          addLog(gameState, `🎲 ${player.name} rolled ${d1}+${d2} (no doubles) and ${verb(player, "stays", "stay")} in Jail (${player.jailTurns}/3).`, "jail");
           gameState.rolledThisTurn = true;
           persist();
           renderGame();
@@ -943,10 +1102,10 @@ function onHumanRoll() {
         renderGame();
         return;
       }
-      addLog(gameState, `🎲 ${player.name} rolls DOUBLES (${d1}+${d2}=${sum})! Roll again after resolving.`);
+      addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} DOUBLES (${d1}+${d2}=${sum})! Roll again after resolving.`);
     } else {
       player.doublesStreak = 0;
-      addLog(gameState, `🎲 ${player.name} rolls ${d1}+${d2}=${sum}.`);
+      addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} ${d1}+${d2}=${sum}.`);
     }
 
     withRoute(player, sum, () => {
@@ -970,6 +1129,11 @@ function onHumanRoll() {
 
 function presentLandingModal(player, landing, onDone) {
   if (landing.kind === "info") {
+    if (landing.nonBlocking) {
+      showToast(landing.text);
+      onDone();
+      return;
+    }
     showModal({
       title: landing.title,
       body: `<p style="font-size:14.5px">${escapeHtml(landing.text)}</p>`,
@@ -986,7 +1150,7 @@ function presentLandingModal(player, landing, onDone) {
         cls: "btn-emerald",
         onClick: () => {
           player.protestCards -= 1;
-          addLog(gameState, `📢 ${player.name} protests the FEC Audit!`, "special");
+          addLog(gameState, `📢 ${player.name} ${verb(player, "protests", "protest")} the FEC Audit!`, "special");
           onDone();
         },
       });
@@ -1017,7 +1181,7 @@ function presentLandingModal(player, landing, onDone) {
             toastRivalWin(res, landing.prop);
             if (res.gainedEV > 0) {
               playStateWin();
-              showToast(`⭐ ${player.name} won ${STATES[landing.prop.state].name} (+${STATES[landing.prop.state].ev} EV)!`, true);
+              showToast(`⭐ ${player.name} won ${STATES[landing.prop.state].name} (+${STATES[landing.prop.state].ev} EV)${res.byTiebreaker ? " via Governor tiebreaker" : ""}!`, true);
             } else {
               playCash();
             }
@@ -1063,7 +1227,7 @@ function presentLandingModal(player, landing, onDone) {
         cls: "btn-emerald",
         onClick: () => {
           player.protestCards -= 1;
-          addLog(gameState, `📢 ${player.name} plays PROTEST to block ${formatMoney(landing.rent)} rent owed to ${landing.ownerName}!`, "special");
+          addLog(gameState, `📢 ${player.name} ${verb(player, "plays", "play")} PROTEST to block ${formatMoney(landing.rent)} rent owed to ${landing.ownerName}!`, "special");
           onDone();
         },
       });
@@ -1088,7 +1252,7 @@ function presentLandingModal(player, landing, onDone) {
         if (player.stats) player.stats.biggestRentPaid = Math.max(player.stats.biggestRentPaid, paid);
         if (owner.stats) owner.stats.totalRentCollected += paid;
         playCash();
-        addLog(gameState, `💸 ${player.name} pays ${formatMoney(paid)} to ${owner.name} (${landing.prop.name}).`, "money");
+        addLog(gameState, `💸 ${player.name} ${verb(player, "pays", "pay")} ${formatMoney(paid)} to ${owner.name} (${landing.prop.name}).`, "money");
         onDone();
       },
     });
@@ -1111,7 +1275,7 @@ function presentLandingModal(player, landing, onDone) {
         cls: "btn-emerald",
         onClick: () => {
           player.protestCards -= 1;
-          addLog(gameState, `📢 ${player.name} protests and blocks Leak: ${card.title}!`, "special");
+          addLog(gameState, `📢 ${player.name} ${verb(player, "protests", "protest")} and ${verb(player, "blocks", "block")} Leak: ${card.title}!`, "special");
           onDone();
         },
       });
@@ -1170,7 +1334,7 @@ function presentLandingModal(player, landing, onDone) {
         cls: "btn-emerald",
         onClick: () => {
           player.protestCards -= 1;
-          addLog(gameState, `📢 ${player.name} protests October Surprise: ${card.title}!`, "special");
+          addLog(gameState, `📢 ${player.name} ${verb(player, "protests", "protest")} October Surprise: ${card.title}!`, "special");
           onDone();
         },
       });
@@ -1224,7 +1388,7 @@ function presentLandingModal(player, landing, onDone) {
         cls: "btn-emerald",
         onClick: () => {
           player.protestCards -= 1;
-          addLog(gameState, `📢 ${player.name} protests Special Ability: ${card.name}!`, "special");
+          addLog(gameState, `📢 ${player.name} ${verb(player, "protests", "protest")} Special Ability: ${card.name}!`, "special");
           onDone();
         },
       });
@@ -1236,7 +1400,7 @@ function presentLandingModal(player, landing, onDone) {
         if (card.kind === "protest") player.protestCards += 1;
         else if (card.kind === "pardon") player.pardonCards += 1;
         else applyInstantCardEffect(gameState, player, card.effect);
-        addLog(gameState, `⚡ ${player.name} draws Special Ability: ${card.name}.`, "special");
+        addLog(gameState, `⚡ ${player.name} ${verb(player, "draws", "draw")} Special Ability: ${card.name}.`, "special");
         onDone();
       },
     });
@@ -1470,7 +1634,7 @@ function debateQuote(result) {
 function toastRivalWin(res, prop) {
   if (!res?.rivalWinnerId) return;
   const rival = getPlayerById(gameState, res.rivalWinnerId);
-  showToast(`⭐ ${rival.name} takes ${STATES[prop.state].name} (+${STATES[prop.state].ev} EV)!`, true);
+  showToast(`⭐ ${rival.name} ${verb(rival, "takes", "take")} ${STATES[prop.state].name} (+${STATES[prop.state].ev} EV)${res.byTiebreaker ? " via Governor tiebreaker" : ""}!`, true);
 }
 
 function approvalPriceNote(player, prop) {
@@ -1821,13 +1985,50 @@ function openBuildModal() {
   });
 }
 
+function openNetworkingConfirmModal() {
+  const p = getCurrentPlayer(gameState);
+  if (!p || p.isAI || p.laps < 1 || p.networking >= 3) return;
+  const cost = NETWORKING_UPGRADE_COST[p.networking];
+  if (p.cash < cost) return;
+  const curIncome = getNetworkingIncome(p);
+  const nextIncome = NETWORKING_INCOME[p.networking + 1];
+  showModal({
+    title: "📶 Upgrade Networking Level",
+    body: `
+      <p style="margin-top:0;font-size:14.5px">
+        Upgrade your Networking from <strong>Level ${p.networking} (${formatMoney(curIncome)}/payday)</strong>
+        to <strong>Level ${p.networking + 1} (${formatMoney(nextIncome)}/payday)</strong>?
+      </p>
+      <div class="region-row"><b>Upgrade Cost</b><span>${formatMoney(cost)}</span></div>
+      <div class="region-row"><b>Cash After Upgrade</b><span>${formatMoney(p.cash - cost)}</span></div>
+    `,
+    buttons: [
+      { label: "Cancel", cls: "btn-ghost" },
+      {
+        label: `Upgrade for ${formatMoney(cost)}`,
+        cls: "btn-emerald",
+        onClick: () => {
+          if (upgradeNetworking(gameState, p.id).ok) {
+            playCash();
+            showToast(`📈 Networking upgraded to Level ${p.networking} (${formatMoney(nextIncome)}/payday)!`);
+            persist();
+          }
+          renderGame();
+        },
+      },
+    ],
+  });
+}
+
 function openMyPropertiesModal(onClose) {
+  const done = typeof onClose === "function" ? onClose : null;
   const player = getCurrentPlayer(gameState);
   showModal({
-    title: `📋 ${player.name}'s Endorsements`,
+    title: `📋 ${possessive(player)} Endorsements`,
     body: renderMyPropertiesBody(gameState, player),
     wide: true,
-    buttons: [{ label: "Close", cls: "btn-navy", onClick: () => onClose && onClose() }],
+    onDismiss: done,
+    buttons: [{ label: "Close", cls: "btn-navy", onClick: () => done && done() }],
     onMount: (el) => {
       el.querySelectorAll("[data-sell-base]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -1835,7 +2036,7 @@ function openMyPropertiesModal(onClose) {
           playCash();
           persist();
           renderGame();
-          openMyPropertiesModal(onClose);
+          openMyPropertiesModal(done);
         });
       });
       el.querySelectorAll("[data-mortgage]").forEach((btn) => {
@@ -1844,7 +2045,7 @@ function openMyPropertiesModal(onClose) {
           playCash();
           persist();
           renderGame();
-          openMyPropertiesModal(onClose);
+          openMyPropertiesModal(done);
         });
       });
       el.querySelectorAll("[data-unmortgage]").forEach((btn) => {
@@ -1853,7 +2054,7 @@ function openMyPropertiesModal(onClose) {
           playCash();
           persist();
           renderGame();
-          openMyPropertiesModal(onClose);
+          openMyPropertiesModal(done);
         });
       });
     },
@@ -1935,7 +2136,7 @@ function openTradeModal() {
               if (res.ok) { playCash(); showToast(`🤝 ${target.name} accepted your trade!`); sayNow(target, "tradeYes"); }
               else alert(res.error);
             } else {
-              addLog(gameState, `🤝 ${target.name} declines ${from.name}'s trade proposal.`, "trade");
+              addLog(gameState, `🤝 ${target.name} ${verb(target, "declines", "decline")} ${possessive(from)} trade proposal.`, "trade");
               showToast(`${target.name} declined your offer.`);
               sayNow(target, "tradeNo");
             }
@@ -2148,16 +2349,18 @@ function openRulesModal() {
         <p><strong>Breaking News:</strong> A headline changes the rules in part of the country every ${NEWS_EVERY} rounds, starting in round ${NEWS_FIRST_ROUND}, and lasts ${NEWS_LENGTH} rounds. You see it coming one round early. Affected states glow orange on the map. (Can be turned off at setup.)</p>
         <ul>${NEWS_STORIES.map((n) => `<li>${n.icon} <strong>${n.headline.replace("the {area}", "a Region")}:</strong> ${n.rule}</li>`).join("")}</ul>
         <p><strong>Trading:</strong> Start with 3 Trade Permits. Max 5 properties changing hands, max $1B cash, 1 trade per turn. Both players spend 1 permit. AI candidates also trade with each other.</p>
+        <p><strong>Frontrunner Scrutiny:</strong> Once a candidate reaches 70% of the target EV and leads second place by at least 35 EV, challengers gain <strong>+1</strong> on Contest rolls against the frontrunner (can be toggled off in Custom Match Rules).</p>
+        <p><strong>Keyboard Shortcuts:</strong> Press <kbd class="keycap dark">Space</kbd> to roll dice or end your turn, <kbd class="keycap dark">Enter</kbd> to confirm single-button prompts, and <kbd class="keycap dark">Esc</kbd> to close inspection modals.</p>
       </div>
     `,
     buttons: [{ label: "Got It!", cls: "btn-primary" }],
   });
 }
 
-function showModal({ title, body, buttons = [], wide = false, dismissible = true, onMount }) {
+function showModal({ title, body, buttons = [], wide = false, dismissible = true, backdropCls = "", onDismiss = null, onMount }) {
   closeModal();
   const backdrop = document.createElement("div");
-  backdrop.className = "modal-backdrop";
+  backdrop.className = `modal-backdrop ${backdropCls}`.trim();
   backdrop.innerHTML = `
     <div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true">
       <div class="modal-header">
@@ -2181,11 +2384,20 @@ function showModal({ title, body, buttons = [], wide = false, dismissible = true
   `;
   modalRoot.appendChild(backdrop);
 
+  const dismiss = () => {
+    const fn = onDismiss;
+    closeModal();
+    if (typeof fn === "function") fn();
+  };
+
   if (dismissible) {
-    backdrop.querySelector(".modal-close")?.addEventListener("click", closeModal);
+    activeModalDismiss = dismiss;
+    backdrop.querySelector(".modal-close")?.addEventListener("click", dismiss);
     backdrop.addEventListener("click", (e) => {
-      if (e.target === backdrop) closeModal();
+      if (e.target === backdrop) dismiss();
     });
+  } else {
+    activeModalDismiss = null;
   }
 
   backdrop.querySelectorAll("[data-modal-btn]").forEach((btn) => {
@@ -2201,6 +2413,7 @@ function showModal({ title, body, buttons = [], wide = false, dismissible = true
 }
 
 function closeModal() {
+  activeModalDismiss = null;
   modalRoot.innerHTML = "";
 }
 
