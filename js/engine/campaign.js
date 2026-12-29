@@ -35,7 +35,7 @@ export function forecast(state, player, prop) {
   const winner = getStateControl({...state, ownership}, prop.state);
   const open = getStateProperties(prop.state).filter(p => !ownership[p.id].ownerId).length;
   if (winner === player.id) return "+" + STATES[prop.state].ev + " EV now";
-  return "0 EV now · " + (open ? open + " still open after purchase" :
+  return "0 EV now · " + (open ? open + " open after purchase · " + STATES[prop.state].ev + " EV once filled · " + (state.options.swingStates?"most offices wins":"own all offices") :
     winner === "mixed" ? "split state" : "a rival wins this state");
 }
 

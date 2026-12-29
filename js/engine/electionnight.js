@@ -1,3 +1,4 @@
+import { REGION_OF, REGIONS } from "../data/regions.js";
 // Works out the order states are called on Election Night (pure, no DOM)
 
 import { STATES } from "../data/states.js";
@@ -29,6 +30,10 @@ export function planElectionNight(state) {
     calls.push(call);
   }
   if (finale) calls.push(finale);
+  if(state.endReason==="election_day"){
+    const order=Object.keys(REGIONS);
+    calls.sort((a,b)=>order.indexOf(REGION_OF[a.code])-order.indexOf(REGION_OF[b.code]));
+  }
 
   // The race is decided once no rival could catch the winner with every state still uncalled
   const running = Object.fromEntries(state.players.map((p) => [p.id, 0]));

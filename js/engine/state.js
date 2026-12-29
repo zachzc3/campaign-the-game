@@ -1,3 +1,4 @@
+import {random} from "../random.js";
 // Game state factory, persistence, and pure query helpers
 
 import { STATES, ELECTORAL_VOTES_TO_WIN } from "../data/states.js";
@@ -60,7 +61,7 @@ export function possessive(playerOrName) {
 export function shuffle(arr) {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
@@ -279,7 +280,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
   recordEvSnapshot(state);
   addLog(
     state,
-    `The Race: 2016 Edition (${options.mode === "blitz" ? "Blitz" : "Standard"} — target ${options.targetEV} EV) begins!`
+    `The Race: ${options.year || 2016} Edition (${options.mode === "blitz" ? "Blitz" : "Standard"} — target ${options.targetEV} EV) begins!`
   );
   if (senatorIdx >= 0) {
     addLog(state, `${players[0].name} (${players[0].careerName}) ${verb(players[0], "goes", "go")} first!`);
@@ -300,7 +301,7 @@ export function recordEvSnapshot(state) {
 
 export function addLog(state, message, category = "info") {
   state.logs.unshift({
-    id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    id: `${Date.now()}_${random().toString(36).slice(2, 6)}`,
     round: state.round,
     message,
     category,

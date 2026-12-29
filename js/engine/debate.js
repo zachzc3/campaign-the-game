@@ -1,3 +1,4 @@
+import {random} from "../random.js";
 // Debates: every 10 rounds the candidates secretly bid cash on prep, then reveal together
 
 import { trait } from "./personality.js";
@@ -34,7 +35,7 @@ export function roundsToDebate(state) {
 
 export function scheduleDebate(state) {
   const number = (state.round - 1) / DEBATE_EVERY;
-  state.pendingDebate = { number, topic: DEBATE_TOPICS[Math.floor(Math.random() * DEBATE_TOPICS.length)] };
+  state.pendingDebate = { number, topic: DEBATE_TOPICS[Math.floor(random() * DEBATE_TOPICS.length)] };
   addLog(state, `🎤 Debate night! Tonight's topic: ${state.pendingDebate.topic}.`, "state_win");
 }
 
@@ -47,7 +48,7 @@ const BOT_BID_SHARE = { casual: 0.2, competitive: 0.35, cutthroat: 0.45 };
 // Bots bid a slice of their cash, and push harder when a win would lift them a tier
 export function aiDebateBid(state, player) {
   const nearTier = getApprovalTier(player.approval + DEBATE_WIN_APPROVAL).price < getApprovalTier(player.approval).price;
-  const share = (BOT_BID_SHARE[state.options?.aiDifficulty] ?? 0.35) * (0.4 + Math.random() * 1.2) * (nearTier ? 1.3 : 1) * trait(player, "debate") * goalTrait(player, "debate");
+  const share = (BOT_BID_SHARE[state.options?.aiDifficulty] ?? 0.35) * (0.4 + random() * 1.2) * (nearTier ? 1.3 : 1) * trait(player, "debate") * goalTrait(player, "debate");
   return Math.min(Math.round((player.cash * share) / DEBATE_STEP) * DEBATE_STEP, getMaxDebateBid(player));
 }
 

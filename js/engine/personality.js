@@ -1,3 +1,4 @@
+import {random} from "../random.js";
 // Bot personalities at work: what each one favors, and the grudges they hold
 
 import { PERSONALITIES, PERSONALITY_MAP } from "../data/personalities.js";
@@ -61,7 +62,7 @@ export function getTopGrudge(player) {
 export function getLine(player, event, vars = {}) {
   const line = getPersonality(player)?.lines[event];
   if (!line) return null;
-  let text = Array.isArray(line) ? line[Math.floor(Math.random() * line.length)] : line;
+  let text = Array.isArray(line) ? line[Math.floor(random() * line.length)] : line;
   // A player still named "You" isn't addressed by name
   if (vars.rival === "You") {
     text = text.replace(/, \{rival\}/, "").replace(/\{rival\}, (\w)/, (_, c) => c.toUpperCase());

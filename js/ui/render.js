@@ -1,8 +1,8 @@
+import {portrait} from "../edition.js";
 // Rendering helpers for Setup, Perimeter Board, Sidebar, Deed Cards, Tracker, and Modals
 
 import { BOARD_TILES, CORNER_INDICES, FORKS } from "../data/board.js";
 import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS, getSetProperties, getStateProperties } from "../data/properties.js";
-import { getLandmark } from "../data/landmarks.js";
 import { REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
 import { cast, pieces, powers, forecast } from "../engine/campaign.js";
@@ -389,12 +389,15 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
   return `
     <div class="setup-shell">
       <div class="hero">
-        <span class="hero-badge">The Race: 2016 Edition</span>
+        <span class="hero-badge">Custom Campaign</span>
         <h1>Campaign: The Game</h1>
         <p>Court endorsements across all 50 states and Washington D.C. Collect 63 governorships &amp; mayoralties across 25 color sets, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>—or lead the count on Election Day.</p>
       </div>
 
       <div class="setup-card">
+        <div class="edition"><button class="btn" id="homeMenu">← Menu</button>
+        <label>Electoral map <select id="year">${[2008,2016,2024].map(y=>`<option ${(setupOptions.year||2016)===y?'selected':''}>${y}</option>`).join('')}</select></label>
+        <label>Challenge seed <input id="seed" maxlength="32" placeholder="Optional" value="${escapeHtml(setupOptions.seed||'')}"></label><small id="duration">Use the same seed and settings to replay a deal.</small></div>
         ${resumeHTML}
 
         <div class="setup-controls">
@@ -573,6 +576,8 @@ function renderRaceStrip(state) {
     <div class="race-strip" aria-label="Electoral Vote Race to ${state.targetEV}">
       <span class="race-target-tag">🏁 Race to ${state.targetEV} EV</span>
       <div class="race-pills">${pills}</div>
+      <button type="button" id="motion">${state.options.speed==='instant'?'Animate':'Skip moves'}</button>
+      <div class="national" aria-label="Electoral votes out of 538">${standings.map(({p,ev})=>`<i style="background:${p.color};width:${ev/538*100}%"></i>`).join('')}<b style="left:${state.targetEV/538*100}%" title="${state.targetEV} to win"></b></div>
     </div>`;
 }
 
@@ -797,7 +802,7 @@ export function renderGameShell(state, uiState = {}) {
       const pips = slot.hasHQ ? "★" : slot.centers > 0 ? "▪".repeat(slot.centers) : "";
       inner = `
         <div class="tile-bar" style="background:${set.color}"></div>
-        <div class="tile-icon">${getLandmark(prop)}</div>
+        <div class="tile-icon" title="${STATES[prop.state].name}"><svg width="17" height="15" viewBox="0 0 24 20" fill="currentColor"><path d="${prop.role==='governor'?'M1 6L12 0L23 6V8H1ZM3 9H6V16H3ZM10 9H14V16H10ZM18 9H21V16H18ZM1 17H23V20H1Z':'M1 20V9H7V20ZM9 20V2H15V20ZM17 20V6H23V20Z'}"/></svg></div>
         <div class="tile-label">${STATES[prop.state].propsRequired === 1 ? prop.state : prop.shortName}</div>
         <div class="tile-ev">${STATES[prop.state].ev}<small> EV</small></div>
         ${slot.militaryBase ? `<div class="tile-base" title="Military Base (+10% rent)">🎖</div>` : ""}
@@ -937,7 +942,7 @@ export function renderGameShell(state, uiState = {}) {
           <span style="font-size:22px">🗳️</span>
           <div>
             <div class="brand-title">Campaign: The Game</div>
-            <div class="brand-sub">The Race to ${state.targetEV} EV • ${state.options.mode === "blitz" ? "Blitz" : "Standard"}</div>
+            <div class="brand-sub">${state.options.year||2016} • The Race to ${state.targetEV} EV • ${state.options.mode === "blitz" ? "Blitz" : "Standard"}</div>
           </div>
         </div>
         <div class="topbar-stats">
@@ -1251,7 +1256,7 @@ export function renderRivalsBody(rivals) {
       const x = getPersonality(p);
       return `
         <div class="rival" style="--p-color:${p.color}">
-          <div class="rival-icon">${x.icon}</div>
+          ${portrait(p,x)}
           <div class="rival-name">${escapeHtml(p.name)}</div>
           <div class="rival-title">${x.title} • ${p.careerIcon} ${p.careerName}</div>
           <p>${x.summary}</p>
@@ -1326,7 +1331,7 @@ export function renderHomeBody(state, player, offers) {
           <strong>${prop.name}</strong>
           <span>${st.name}: <strong>${st.ev} EV</strong>${st.propsRequired > 1 ? ` · ${getStateProperties(prop.state).filter(x=>state.ownership[x.id].ownerId===player.id).length}/${st.propsRequired} held` : ""}</span>
           <span style="color:var(--muted)">${PROPERTY_SETS[prop.setId].name} • Charge ${formatMoney(prop.rents[0])}</span>
-          <b>${mine ? "" : forecast(state,player,prop)}</b>
+          <b>${mine ? "" : forecast(state,player,prop)+(player.cash>=price?" · "+formatMoney(player.cash-price)+" left":"")}</b>
           <button class="btn btn-sm btn-emerald" data-offer="${id}" ${mine || player.cash < price ? "disabled" : ""}>${mine ? "✓ Yours" : `Buy for ${formatMoney(price)}`}</button>
         </div>`;
     })

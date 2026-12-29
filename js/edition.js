@@ -1,0 +1,76 @@
+import { STATES } from './data/states.js'
+import { STATE_PATHS } from './data/uspaths.js'
+import { REGION_OF } from './data/regions.js'
+import { getStandings } from './engine/state.js'
+
+const base = Object.fromEntries(Object.entries(STATES).map(([k,s])=>[k,s.ev]))
+// Census reapportionment relative to the 2016 board.
+const shifts = {
+  2008:{AZ:-1,FL:-2,GA:-1,IL:1,IA:1,LA:1,MA:1,MI:1,MO:1,NV:-1,NJ:1,NY:2,OH:2,PA:1,SC:-1,TX:-4,UT:-1,WA:-1},
+  2016:{},
+  2024:{CA:-1,CO:1,FL:1,IL:-1,MI:-1,MT:1,NY:-1,NC:1,OH:-1,OR:1,PA:-1,TX:2,WV:-1}
+}
+export function edition(year=2016){
+  for(const [k,s] of Object.entries(STATES)) s.ev=base[k]+(shifts[year]?.[k]||0)
+}
+export function cover(saved){
+  return `<main class="cover"><section>
+    <div class="seal">★</div><small>THE RACE TO 270</small>
+    <h1>Campaign<span>The Game</span></h1>
+    <p>Win endorsements. Flip states.<br>Take the White House.</p>
+    ${saved?'<button id="resume">Continue campaign →</button>':''}
+    <button id="quick">Quick Play →</button>
+    <button id="custom">Custom Campaign</button>
+    <button id="learn">How to Play</button>
+    <footer><button id="online">Play online · Beta</button> · <button id="records">Career record</button></footer>
+    </section><aside><svg aria-hidden="true" viewBox="0 0 976 595">${Object.entries(STATE_PATHS).map(([k,d],i)=>`<path d="${d}" style="--delay:${i*.09}s"/>`).join('')}</svg>
+    <small>50 STATES &amp; D.C. &nbsp; ★ &nbsp; 538 ELECTORAL VOTES</small></aside></main>`
+}
+export const lessons=[
+ ['On the trail','Roll two dice to move. On your first lap in Classic, buy in your home region. Opening offers are an exception.','Roll 7 →'],
+ ['Win a state','You land in Maryland. Its only endorsement costs $110M and wins all 10 votes in 2016.','Buy Maryland →'],
+ ['Build a coalition','You have 10 EV. Miami alone adds zero. Florida awards its 29 votes when all three offices are held. With swing rules, most offices win and the governor breaks ties.','Inspect a rival stop →'],
+ ['Pay a charge','Landing on a rival’s office costs cash. A Protest can cancel the charge. Complete a color set to build centers and raise charges.','Reach a debate →'],
+ ['Face the voters','Bid campaign funds in debates to boost approval. After your home lap the whole country opens up. Aim for 270 or lead on Election Day.','Start guided campaign →']
+]
+export function portrait(p,x){
+  const i=['brawler','showstopper','dealmaker','hometown','builder','bigshot'].indexOf(x.id)
+  const skin=['#edb38a','#9b593b','#c88456','#f1bb9a','#794430','#d9a17b'][i]
+  const hair=['#693721','#261822','#eee1c5','#a75425','#302020','#544338'][i]
+  const slogan=['Fight for every vote','A voice that carries','Common ground, real results','Home comes first','Build for tomorrow','Think big, win big'][i]
+  return `<svg width="78" height="78" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="39" fill="${p.color}"/>
+  <path fill="${hair}" d="M18 50V29Q18 4 40 6T62 29V${i%2?56:40}Z"/>
+  <path fill="#192944" d="M11 66Q40 38 69 66Q40 92 11 66"/><path fill="white" d="M28 52H52L40 73Z"/>
+  <rect x="22" y="15" width="36" height="42" rx="17" fill="${skin}"/>
+  <path fill="${hair}" d="M20 31Q16 5 41 8Q63 9 60 30L${30+i*4} 18Z"/>
+  <path stroke="#241b22" stroke-width="3" stroke-linecap="round" d="M32 33v1M48 33v1"/>
+  <path stroke="#68322b" fill="none" stroke-width="2" d="M34 44q6 ${i+1} 12 0"/>
+  ${i===2||i===4?'<g stroke="#192944" fill="none"><circle cx="32" cy="34" r="6"/><circle cx="48" cy="34" r="6"/><path d="M38 34h4"/></g>':''}</svg><div class="slogan">${slogan}</div>`
+}
+export function records(){
+  try{return JSON.parse(localStorage.getItem('race.records')||'[]')}catch{return []}
+}
+export function track(s){
+  const rows=getStandings(s)
+  const history=s.calls??=[]
+  const previous=s.lastCalls??={}
+  for(const {p,statesWon} of rows){
+    for(const code of statesWon) if(previous[code]!==p.id){
+      history.push({round:s.round,code,id:p.id})
+      previous[code]=p.id
+    }
+    if(!p.pledge||p.fulfilled)continue
+    const done=p.pledge==='Grassroots'?statesWon.length>=10&&!p.builtHQ:p.pledge==='Heartland'?statesWon.filter(c=>REGION_OF[c]==='midwest').length>=5:new Set(statesWon.map(c=>REGION_OF[c])).size===4
+    if(done && s.phase!=='ended'){p.fulfilled=true;p.cash+=150;s.logs.unshift({id:"promise-"+p.id,round:s.round,message:p.name+" kept the "+p.pledge+" promise and earned $150M.",category:"money"})}
+  }
+  for(const k of Object.keys(previous)) if(!rows.some(r=>r.statesWon.includes(k)))delete previous[k]
+  if(s.phase!=='ended'||s.recorded)return
+  s.recorded=true
+  const human=rows.find(r=>!r.p.isAI)
+  if(!human)return
+  const won=human.p.id===s.winnerId
+  const margin=rows[0].ev-rows[1].ev
+  const badges=[won&&'President-elect',won&&margin>=100&&'Landslide',human.statesWon.length>=15&&'Coalition builder',human.p.fulfilled&&'Promise kept'].filter(Boolean)
+  const entry={won,margin,badges,career:human.p.careerName,mode:s.options.mode,minutes:Math.round((Date.now()-s.started)/60000)}
+  try{localStorage.setItem('race.records',JSON.stringify([entry,...records()].slice(0,100)))}catch{}
+}

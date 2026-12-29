@@ -1,3 +1,4 @@
+import { REGION_OF, REGIONS } from "../data/regions.js";
 // Election Night broadcast: states are called one by one before the results screen
 
 import { STATES } from "../data/states.js";
@@ -90,7 +91,7 @@ export function runElectionNight(state, root, onDone) {
 
   const announceCall = (call) => {
     const p = getPlayerById(state, call.playerId);
-    setHeadline(`${escapeHtml(STATES[call.code].name)} goes to <strong style="color:${p.colorLight}">${escapeHtml(p.name)}</strong> (+${call.ev})`);
+    setHeadline(`${REGIONS[REGION_OF[call.code]].name} · ${escapeHtml(STATES[call.code].name)} goes to <strong style="color:${p.colorLight}">${escapeHtml(p.name)}</strong> (+${call.ev})`);
   };
 
   const projectWinner = () => {

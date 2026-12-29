@@ -1,3 +1,5 @@
+import {cover,lessons,edition,records,track} from './edition.js'
+import {useStream,random} from './random.js'
 // Main application controller for Campaign: The Game (v2)
 
 import { BOARD_TILES } from "./data/board.js";
@@ -138,7 +140,51 @@ let uiState = {
 
 function init() {
   bindKeyboardShortcuts();
-  renderSetup();
+  menu();
+}
+function menu(){
+  if(document.querySelector(".room"))return location.reload();
+  closeModal();
+  gameState=null;
+  edition();
+  appEl.innerHTML=cover(hasSavedGame());
+  const button=(id,fn)=>appEl.querySelector('#'+id)?.addEventListener('click',fn);
+  button('resume',()=>{renderSetup();document.querySelector('#btn-resume-save')?.click()});
+  button('custom',renderSetup);
+  button('quick',()=>quick(false));
+  button('learn',()=>lesson(0));
+  button('online',async()=>{
+    const {lobby}=await import('./room.js');
+    lobby(showModal,()=>{
+      setupPlayers=[{name:"Host",isAI:false,careerId:"senator"},{name:"Guest",isAI:false,careerId:"governor"}];
+      setupOptions={...DEFAULT_OPTIONS,secretGoals:false,debates:false};
+      renderSetup();
+    });
+  });
+  button('records',()=>{
+    const a=records(), wins=a.filter(r=>r.won).length;
+    const careers=a.map(r=>r.career);
+    const favorite=[...new Set(careers)].sort((x,y)=>careers.filter(c=>c===y).length-careers.filter(c=>c===x).length)[0];
+    showModal({title:'Career record',body:a.length?
+      `<h3>${wins} wins · ${a.length-wins} losses</h3><p>Favorite career · ${escapeHtml(favorite)}<br>Closest finish · ${Math.min(...a.map(r=>r.margin))} EV</p><p>${escapeHtml([...new Set(a.flatMap(r=>r.badges))].join(' · '))}</p><small>Last 100 campaigns on this device, highest-ranked human.</small>`:
+      '<p>Complete a campaign to earn badges and track your record here.</p>'});
+  });
+}
+function quick(guided){
+  setupPlayers=[{name:'You',isAI:false,careerId:'senator'},newBot('tech_mogul'),newBot('military_leader')];
+  setupOptions={...DEFAULT_OPTIONS,speed:'fast',guidedHints:true,aiDifficulty:guided?'casual':'competitive'};
+  startGame();
+}
+function lesson(i){
+  const [title,text,label]=lessons[i];
+  if(i===2){
+    const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Maryland (10 EV) and buy Miami. Florida’s two other offices are still open. What is your new vote total?</p>${retry?'<p>Florida awards its 29 votes only after all three offices are filled. Try again.</p>':''}`,buttons:[
+      {label:'10 EV',cls:'btn-primary',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,onClick:()=>lesson(3)}]})},
+      {label:'39 EV',onClick:()=>quiz(true)}]});
+    return quiz();
+  }
+  showModal({title:'Training · '+(i+1)+' / '+lessons.length,body:`<progress value="${i+1}" max="5"></progress><h2>${title}</h2><p>${text}</p>`,
+    buttons:[{label,cls:'btn-primary',onClick:()=>i===4?quick(true):lesson(i+1)}]});
 }
 
 function bindKeyboardShortcuts() {
@@ -184,6 +230,7 @@ function showToast(msg, style = "") {
 }
 
 function persist() {
+  if(gameState)track(gameState);
   if (gameState && gameState.phase !== "ended") saveGameState(gameState);
   else if (gameState?.phase === "ended") clearSavedGame();
 }
@@ -201,6 +248,11 @@ function renderSetup() {
   }
   appEl.innerHTML = renderSetupScreen(setupPlayers, setupOptions, savedMeta, uiState);
 
+  document.querySelector('#homeMenu').onclick=menu;
+  document.querySelector('#year').onchange=e=>setupOptions.year=Number(e.target.value);
+  document.querySelector('#seed').oninput=e=>setupOptions.seed=e.target.value.trim();
+  const times=records().filter(r=>r.mode===setupOptions.mode&&r.minutes>0).map(r=>r.minutes).sort((a,b)=>a-b);
+  if(times.length) document.querySelector('#duration').textContent='Typical on this device · '+times[Math.floor(times.length/2)]+' min';
   appEl.querySelectorAll("[data-piece]").forEach(btn => btn.onclick = () => {
     const seat = Number(btn.dataset.seat);
     setupPlayers[seat].piece = Number(btn.dataset.piece);
@@ -211,6 +263,8 @@ function renderSetup() {
     const saved = loadGameState();
     if (saved) {
       gameState = saved;
+      edition(saved.options.year);
+      useStream(saved.options);
       lastQuipTurn = -9;
       renderGame();
       showToast("Campaign resumed!");
@@ -236,6 +290,7 @@ function renderSetup() {
   appEl.querySelectorAll("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const preset = btn.dataset.preset;
+      const {year,seed}=setupOptions;
       uiState.activePreset = preset;
       const disabledCards = setupOptions.disabledCards;
       if (preset === "classic") {
@@ -268,6 +323,7 @@ function renderSetup() {
           disabledCards,
         };
       }
+      Object.assign(setupOptions,{year,seed});
       renderSetup();
     });
   });
@@ -383,9 +439,16 @@ function renderSetup() {
 }
 
 function startGame() {
+  if(hasSavedGame()&&!confirm("Replace the saved campaign?"))return;
   clearSavedGame();
+  edition(setupOptions.year);
+  delete setupOptions.cursor;
+  useStream(setupOptions);
   lastQuipTurn = -9;
   gameState = createGameState(setupPlayers, setupOptions);
+  useStream(gameState.options);
+  gameState.started=Date.now();
+  uiState.seenCalls=0;
   persist();
   renderGame();
   window.scrollTo(0, 0);
@@ -421,8 +484,18 @@ function sayNow(player, event) {
 
 function renderGame() {
   if (!gameState) return;
+  const before=uiState.seenCalls||0;
+  track(gameState);
+  uiState.seenCalls=gameState.calls.length;
   appEl.innerHTML = renderGameShell(gameState, uiState);
 
+  for(const {code} of gameState.calls.slice(before)){
+    appEl.querySelectorAll('.us-state-path[data-state="'+code+'"]').forEach(path=>path.classList.add('flipped'));
+  }
+  document.querySelector('#motion').onclick=()=>{
+    gameState.options.speed=gameState.options.speed==='instant'?'normal':'instant';
+    persist();renderGame();
+  };
   document.getElementById("travel")?.addEventListener("click", () => {
     getCurrentPlayer(gameState).planTravel = true;
     onHumanRoll();
@@ -437,7 +510,7 @@ function renderGame() {
   });
   document.getElementById("btn-new-game")?.addEventListener("click", () => {
     if (confirm("Leave current game and return to setup? (Saved game stays available until you start a new one.)")) {
-      renderSetup();
+      menu();
     }
   });
 
@@ -760,7 +833,7 @@ function withRoute(player, steps, onReady) {
 // ==================== STEP-BY-STEP HOP ANIMATION ====================
 function animateMovePlayer(player, steps, onComplete) {
   const fast = gameState.options?.speed === "fast";
-  if ((fast && player.isAI) || matchMedia("(prefers-reduced-motion: reduce)").matches || steps <= 0) {
+  if (gameState.options.speed==="instant" || (fast && player.isAI) || matchMedia("(prefers-reduced-motion: reduce)").matches || steps <= 0) {
     movePlayerBy(gameState, player, steps);
     renderGame();
     onComplete();
@@ -846,7 +919,7 @@ function processPregameQueue() {
     const remaining = item.count;
     const unowned = PROPERTIES.filter((p) => !gameState.ownership[p.id].ownerId);
     if (unowned.length === 0) return processPregameQueue();
-    const pick = unowned[Math.floor(Math.random() * unowned.length)];
+    const pick = unowned[Math.floor(random() * unowned.length)];
 
     if (player.isAI) {
       if (aiShouldBuyProperty(gameState, player, pick.id)) buyProperty(gameState, player.id, pick.id);
@@ -856,7 +929,7 @@ function processPregameQueue() {
     }
 
     showModal({
-      title: `${player.name}: Starting Endorsement Offer`,
+      title: `${escapeHtml(player.name)}: Starting Endorsement Offer`,
       body: `<p style="margin-top:0">Your <strong>${player.careerName}</strong> career lets you optionally buy this random property before turn 1:</p>${renderDeedCard(gameState, pick.id)}${approvalPriceNote(player, pick)}`,
       dismissible: false,
       buttons: [
@@ -912,7 +985,7 @@ function processPregameQueue() {
       </div>
     `;
     showModal({
-      title: `${player.name}: Choose Home Governor's Mansion`,
+      title: `${escapeHtml(player.name)}: Choose Home Governor's Mansion`,
       body,
       wide: true,
       dismissible: false,
@@ -948,7 +1021,7 @@ function processPregameQueue() {
 
 function openHomeModal(player, offers) {
   showModal({
-    title: `${player.name}: Welcome Home`,
+    title: `${escapeHtml(player.name)}: Welcome Home`,
     body: renderHomeBody(gameState, player, offers),
     wide: true,
     dismissible: false,
@@ -985,7 +1058,7 @@ function openPlaceMilitaryBaseModal(player, onDone) {
     </div>
   `;
   showModal({
-    title: `${player.name}: Station Military Bases`,
+    title: `${escapeHtml(player.name)}: Station Military Bases`,
     body,
     wide: true,
     dismissible: false,
@@ -1193,7 +1266,7 @@ function onHumanRoll() {
         presentLandingModal(player, landing, afterLanding);
       });
     }));
-  }, gameState.options?.speed === "fast" ? 90 : 320);
+  }, gameState.options.speed==="instant"?0:gameState.options?.speed === "fast" ? 90 : 320);
 }
 
 function presentLandingModal(player, landing, onDone) {
@@ -1247,7 +1320,7 @@ function presentLandingModal(player, landing, onDone) {
       : "Pass";
     showModal({
       title: `Available Endorsement`,
-      body: `<p><strong>${forecast(gameState,player,landing.prop)}</strong></p>` + renderDeedCard(gameState, landing.propertyId) + approvalPriceNote(player, landing.prop) + rivalWinWarning(player, landing.prop),
+      body: `<p><strong>${forecast(gameState,player,landing.prop)}</strong> · ${canAfford?formatMoney(player.cash-listPrice)+" remaining":"Insufficient cash"}</p>` + renderDeedCard(gameState, landing.propertyId) + approvalPriceNote(player, landing.prop) + rivalWinWarning(player, landing.prop),
       buttons: [
         {
           label: `Buy for ${formatMoney(listPrice)}`,
@@ -1347,6 +1420,10 @@ function presentLandingModal(player, landing, onDone) {
         onDone();
       },
     });
+    if(buttons.length===1){
+      showToast(landing.prop.name+' · '+buttons[0].label);
+      return buttons[0].onClick();
+    }
     showModal({
       title: `Opponent Turf: ${landing.prop.name}`,
       body: `${renderDeedCard(gameState, landing.propertyId)}<p style="text-align:center;font-weight:700">Pay ${formatMoney(landing.rent)} to ${escapeHtml(landing.ownerName)}.</p>`,
@@ -1752,7 +1829,10 @@ function rivalWinWarning(player, prop) {
 function maybeRunAITurn() {
   if (!gameState || gameState.phase !== "rolling" || aiBusy) return;
   const player = getCurrentPlayer(gameState);
-  if (!player.isAI) return;
+  if (!player.isAI) {
+    if(gameState.recap?.length) showToast(gameState.recap.splice(0).join(" • "));
+    return;
+  }
 
   aiBusy = true;
   const game = gameState;
@@ -1895,7 +1975,7 @@ function runOneAIRoll(player) {
 
 // Everything a bot does once its landing is settled
 function finishBotRoll(player, isDoubles, recap) {
-  if (recap) showToast(recap, false);
+  if (recap) (gameState.recap??=[]).push(recap);
 
   if (gameState.phase === "ended") {
     persist();
@@ -2012,7 +2092,7 @@ function presentIncomingTradeModal(offer, onDone) {
   const from = getPlayerById(gameState, offer.fromId);
   const prop = PROPERTY_MAP[offer.receiveProps[0]];
   showModal({
-    title: `🤝 Trade Offer from ${from.name}`,
+    title: `🤝 Trade Offer from ${escapeHtml(from.name)}`,
     body: `
       <p style="margin-top:0"><strong>${escapeHtml(from.name)}</strong> wants to buy <strong>${prop.name}</strong> from you for <strong>${formatMoney(offer.cashDelta)}</strong> (face value: ${formatMoney(prop.cost)}).</p>
       ${renderQuote(from, getLine(from, "tradeOffer"))}
@@ -2343,6 +2423,7 @@ function openDeckCustomizerModal() {
 }
 
 function openElectionNight() {
+  track(gameState);
   toastContainer.innerHTML = "";
   runElectionNight(gameState, modalRoot, openVictoryModal);
 }
@@ -2371,7 +2452,8 @@ function openVictoryModal() {
         <h2>${escapeHtml(winner?.name || "")} ${winner?.name === "You" ? "Win" : "Wins"} the Presidency!</h2>
         <p><strong>${howWon}</strong></p>
         <p>${winner?.careerIcon} ${winner?.careerName} • Final cash: ${formatMoney(winner?.cash || 0)} • ${gameState.round} rounds</p>
-        ${lastWord}
+        ${lastWord||'<blockquote>“Tomorrow we get to work. Tonight we thank everyone who brought us here.”</blockquote>'}
+        <details><summary>Campaign timeline</summary>${gameState.calls.map(c=>`<p>Round ${c.round} · ${STATES[c.code].name} → ${escapeHtml(getPlayerById(gameState,c.id).name)}</p>`).join('')}</details>
         ${renderEvChartSVG(gameState)}
         ${[["debatesWon","🎤 Best debater"],["tradesCompleted","🤝 Top negotiator"],["statesCaptured","🗺️ Most state captures"],["contestsWon","⚔️ Most contests won"]].map(([key,title])=>{
           const best = Math.max(...gameState.players.map(p=>p.stats?.[key] || 0));
@@ -2403,7 +2485,7 @@ function openVictoryModal() {
       </div>
     `,
     buttons: [
-      { label: "Play Again", cls: "btn-primary", onClick: () => renderSetup() },
+      { label: "Play Again", cls: "btn-primary", onClick: menu },
       { label: "View Final Board", cls: "btn-navy" },
     ],
   });
@@ -2461,6 +2543,7 @@ function openRulesModal() {
 function showModal({ title, body, buttons = [], wide = false, dismissible = true, backdropCls = "", onDismiss = null, onMount }) {
   closeModal();
   const backdrop = document.createElement("div");
+  if(/LEAK:|OCTOBER SURPRISE:/.test(title))body='<div class="dispatch">'+(/LEAK:/.test(title)?'THE DAILY WIRE':'OCTOBER • SPECIAL REPORT')+'</div>'+body;
   backdrop.className = `modal-backdrop ${backdropCls}`.trim();
   backdrop.innerHTML = `
     <div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true">
@@ -2558,19 +2641,30 @@ function openHQ() {
     action("TV ads · $100M for +3 Approval", p.cash < 100, () => {p.cash -= 100; p.approval += 3;}),
     action("Fundraiser · +$100M for −2 Approval", false, () => {p.cash += 100; p.approval -= 2;})
   ];
+  if(!p.pledge) for(const pledge of ['Heartland','Big Tent', ...(!p.builtHQ?['Grassroots']:[])]){
+    buttons.push(action('Promise · '+pledge,false,()=>p.pledge=pledge));
+  }
+  if (!p.editionEvent && gameState.options.year===2008){
+    buttons.push(action("Economic forum · $50M for +2 Approval",p.cash<50,()=>{p.editionEvent=true;p.cash-=50;p.approval+=2}));
+  }
+  if (!p.editionEvent && gameState.options.year===2024){
+    buttons.push(action("Small-dollar livestream · +$75M",false,()=>{p.editionEvent=true;p.cash+=75}));
+  }
   if (!p.donorDecision) {
     const decide = (cash, approval, secret=false) => {
       p.donorDecision = true;
       p.cash += cash;
       p.approval += approval;
-      if (secret && Math.random() < 0.5) p.inquiryRound = gameState.round + 3;
+      if (secret && random() < 0.5) p.inquiryRound = gameState.round + 3;
     };
     buttons.push(action("Disclose · +$300M, −4 Approval",false,()=>decide(300,-4)),
       action("Accept privately · +$200M",false,()=>decide(200,0,true)),
+      action("Negotiate · 50% chance of $100M",false,()=>decide(random()<0.5?100:0,0)),
       action("Decline · +3 Approval",false,()=>decide(0,3)));
   }
   showModal({title:"Campaign HQ",body:`<p>Choose one action per turn. You have ${formatMoney(p.cash)} and ${p.approval} Approval.</p>
     <p><b>${name}</b> · ${benefit}. Recharges every five rounds.</p>
+    <p>${p.pledge?p.pledge+(p.fulfilled?' · fulfilled':p.builtHQ&&p.pledge==='Grassroots'?' · missed':' · in progress'):'Make one promise'} · Hold five Midwest states (Heartland) or one in each region (Big Tent), or win ten states before building an HQ (Grassroots) for $150M.</p>
     ${p.donorDecision ? "" : "<p><b>A controversial donor calls.</b> You can answer once per campaign. A private donation has a 50% chance of leaking in three rounds, costing 5 Approval.</p>"}`,buttons});
 }
 

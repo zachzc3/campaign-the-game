@@ -1,3 +1,4 @@
+import {random} from "../random.js";
 // Core game rules and mutations (pure state transitions)
 
 import { BOARD_TILES, CORNER_INDICES } from "../data/board.js";
@@ -41,8 +42,8 @@ import {
 } from "./state.js";
 
 export function rollDice() {
-  const d1 = 1 + Math.floor(Math.random() * 6);
-  const d2 = 1 + Math.floor(Math.random() * 6);
+  const d1 = 1 + Math.floor(random() * 6);
+  const d2 = 1 + Math.floor(random() * 6);
   return [d1, d2];
 }
 
@@ -281,6 +282,7 @@ export function buildStructure(state, playerId, propertyId) {
   player.cash -= check.cost;
   if (player.stats) player.stats.buildingsBuilt += 1;
   if (check.isHQ) {
+    player.builtHQ = true;
     slot.hasHQ = true;
     addLog(state, `🏢 ${player.name} ${verb(player, "builds", "build")} a Campaign HQ on ${prop.name} for ${formatMoney(check.cost)}!`, "build");
   } else {
@@ -462,6 +464,10 @@ export function executeTrade(state, fromId, toId, giveProps, receiveProps, cashD
   from.tradePermits -= 1;
   to.tradePermits -= 1;
   from.tradedThisTurn = true;
+  for (const [candidate,partner] of [[from,to],[to,from]]) {
+    candidate.tradePartners ??= {};
+    candidate.tradePartners[partner.id] = (candidate.tradePartners[partner.id] || 0) + 1;
+  }
   if (from.stats) from.stats.tradesCompleted += 1;
   if (to.stats) to.stats.tradesCompleted += 1;
 

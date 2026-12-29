@@ -47,7 +47,7 @@ export function renderUSMapSVG(state, interactive = true) {
         cursor += share;
         segments.push(`<stop offset="${cursor.toFixed(1)}%" stop-color="${c}"/>`);
       }
-      defs.push(`<linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="0%">${segments.join("")}</linearGradient>`);
+      defs.push(`<linearGradient id="${gradId}" x1="0%" y1="0%" x2="25%" y2="25%" spreadMethod="repeat">${segments.join("")}</linearGradient>`);
       fill = `url(#${gradId})`;
       stroke = "#92400e";
       strokeWidth = 1.6;
@@ -55,8 +55,11 @@ export function renderUSMapSVG(state, interactive = true) {
       statusLabel = `Contested (${ownedCount}/${props.length})`;
     }
 
+    const viewer=state.players[state.turnIndex];
+    const close=total>1 && ownedCount===total-1 && counts[viewer?.id] && (counts[viewer.id]===total-1 || state.options?.swingStates);
+    if(close){stroke="#ffb200";strokeWidth=4}
     const story = getStoryIn(state, code);
-    const title = `${st.name} (${st.ev} EV) — ${statusLabel} [${ownedCount}/${props.length} props]${story ? `. ${story.icon} ${story.rule}` : ""}`;
+    const title = `${st.name} (${st.ev} EV) — ${statusLabel}${close?" · One purchase from victory":""} [${ownedCount}/${props.length} props]${story ? `. ${story.icon} ${story.rule}` : ""}`;
     statePaths.push(
       `<path class="us-state-path ${interactive ? "interactive" : ""} ${story ? "in-news" : ""}" data-state="${code}" d="${d}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"><title>${title}</title></path>`
     );

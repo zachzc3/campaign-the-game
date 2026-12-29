@@ -1,3 +1,4 @@
+import {random} from "../random.js";
 // Smart AI candidate decision-making (scales by difficulty: casual / competitive / cutthroat)
 
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
@@ -223,7 +224,7 @@ export function aiChooseMate(state, player) {
     if (!control) return 0;
     return STATES[homeState].ev * (control === player.id ? 2 : 1 + 2 * Math.min(1.5, fights));
   };
-  const score = (choice) => worth[choice.id] + homeValue(choice) + Math.random() * 30;
+  const score = (choice) => worth[choice.id] + homeValue(choice) + random() * 30;
   return state.convention.choices
     .filter((c) => !c.takenBy)
     .map((c) => ({ id: c.id, score: score(c) }))
@@ -281,7 +282,9 @@ export function aiEvaluateTrade(state, toPlayer, giveProps, receiveProps, cashDe
   for (const pid of receiveProps) outgoing += valueOf(pid, false);
 
   // A grudge makes every deal cost more
-  return incoming >= outgoing * prof.tradeAccept * (1 + 0.1 * getGrudge(toPlayer, buyer.id));
+  // A repeat trading partner gets up to a 6% discount.
+  const trust = Math.min(3, toPlayer.tradePartners?.[buyer.id] || 0);
+  return incoming >= outgoing * (1 - 0.02 * trust) * prof.tradeAccept * (1 + 0.1 * getGrudge(toPlayer, buyer.id));
 }
 
 // Pick a rival endorsement worth a dice-off, or null. Values EV gained plus EV taken from the leader.
@@ -292,7 +295,7 @@ export function aiChooseContest(state, player) {
   const angriest = Math.max(0, ...state.players.map((p) => getGrudge(player, p.id)));
   // Cheap contests are worth looking at more often
   const onSale = mateEffect(player, "contestCost", 1) < 1 || (state.news?.active && NEWS_MAP[state.news.active.id].effect.contestCost < 1);
-  if (!lastPush && (player.approval <= -9 || Math.random() > prof.contestChance * (onSale ? 1.4 : 1) + angriest * 0.05)) return null;
+  if (!lastPush && (player.approval <= -9 || random() > prof.contestChance * (onSale ? 1.4 : 1) + angriest * 0.05)) return null;
   // Hold off where a headline is about to make contests cheaper or easier (casual bots don't plan ahead)
   const next = state.options?.aiDifficulty !== "casual" ? state.news?.next : null;
   const worthWaiting = next && (NEWS_MAP[next.id].effect.contestCost < 1 || NEWS_MAP[next.id].effect.attack > 0) ? next.states : [];
@@ -321,7 +324,7 @@ export function aiFindProactiveTrade(state, aiPlayer) {
   if (state.aiTradeCooldown > 0 || aiPlayer.tradedThisTurn || aiPlayer.tradePermits <= 0) return null;
   if (state.round < 3) return null;
   const prof = botProfile(state, aiPlayer);
-  if (Math.random() > prof.tradeProposeChance) return null;
+  if (random() > prof.tradeProposeChance) return null;
 
   const partners = state.players.filter((p) => p.id !== aiPlayer.id && p.tradePermits > 0 && getGrudge(aiPlayer, p.id) < 3);
   if (!partners.length) return null;
@@ -341,7 +344,7 @@ export function aiFindProactiveTrade(state, aiPlayer) {
   });
 
   if (!missingTargets.length) return null;
-  const targetProp = missingTargets[Math.floor(Math.random() * missingTargets.length)];
+  const targetProp = missingTargets[Math.floor(random() * missingTargets.length)];
   const targetOwnerId = state.ownership[targetProp.id].ownerId;
   const partner = partners.find((p) => p.id === targetOwnerId);
 
