@@ -42,9 +42,10 @@ import {
   isOpenTo,
   ownsFullSet,
   possessive,
+  previewStateControl,
   verb,
 } from "../engine/state.js";
-import { canBuildOnProperty } from "../engine/rules.js";
+import { canBuildOnProperty, getMilitaryBaseSellValue } from "../engine/rules.js";
 import { landingOnRoute, stopsUntilHome, upcomingTiles } from "../engine/routes.js";
 import {
   DEBATE_LAST_APPROVAL,
@@ -254,7 +255,8 @@ export function renderDebateResult(state, result) {
       return `
         <div class="podium ${entry.playerId === result.winnerId ? "winner" : ""}" style="--p-color:${p.color};--delay:${delay}s;--height:${40 + Math.round((entry.score / top) * 90)}px">
           <div class="podium-who">${p.careerIcon}<br><b>${escapeHtml(p.name)}</b></div>
-          <div class="podium-block"><strong>${formatMoney(entry.bid)}</strong>${entry.score !== entry.bid ? `<small>counts as ${formatMoney(entry.score)}</small>` : ""}</div>
+          <div class="podium-bid"><strong>${formatMoney(entry.bid)}</strong>${entry.score !== entry.bid ? `<small>counts as ${formatMoney(entry.score)}</small>` : ""}</div>
+          <div class="podium-block">${entry.playerId === result.winnerId ? "🏆" : ""}</div>
           <div class="podium-change">${change ? `${change > 0 ? "+" : ""}${change} Approval` : "No change"}</div>
         </div>`;
     })
@@ -267,16 +269,31 @@ export function renderDebateResult(state, result) {
 function describeLanding(state, player, index) {
   const tile = BOARD_TILES[index];
   if (tile.type !== "property") return "";
+  const prop = PROPERTY_MAP[tile.propertyId];
+  const st = STATES[prop.state];
+  const set = PROPERTY_SETS[prop.setId];
+  const setProps = getSetProperties(prop.setId);
+  const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
   const slot = state.ownership[tile.propertyId];
-  if (slot.ownerId === player.id) return "Yours";
-  if (slot.ownerId) {
+  let status = "";
+  if (slot.ownerId === player.id) {
+    status = "Yours";
+  } else if (slot.ownerId) {
     const owner = getPlayerById(state, slot.ownerId);
-    if (slot.mortgaged) return `${escapeHtml(owner.name)}'s, mortgaged (no charge)`;
-    const fee = getFeeFor(state, player, tile.propertyId);
-    return fee ? `Pay ${escapeHtml(owner.name)} ${formatMoney(fee)}` : `${escapeHtml(owner.name)}'s, but no fee for you`;
+    if (slot.mortgaged) status = `${escapeHtml(owner.name)}'s, mortgaged (no charge)`;
+    else {
+      const fee = getFeeFor(state, player, tile.propertyId);
+      status = fee ? `Pay ${escapeHtml(owner.name)} ${formatMoney(fee)}` : `${escapeHtml(owner.name)}'s, but no fee for you`;
+    }
+  } else if (!isOpenTo(state, player, tile.propertyId)) {
+    status = "Not open to you yet";
+  } else {
+    const price = formatMoney(getPurchasePrice(state, player, tile.propertyId));
+    const winsState = previewStateControl(state, prop.id, player.id) === player.id;
+    status = `Open for ${price}${winsState ? ` · <strong>wins ${st.ev} EV!</strong>` : ""}`;
   }
-  if (!isOpenTo(state, player, tile.propertyId)) return "Not open to you yet";
-  return `Open for ${formatMoney(getPurchasePrice(state, player, tile.propertyId))}`;
+  const meta = `<span class="route-meta-tag">${st.ev} EV (${st.propsRequired} prop${st.propsRequired > 1 ? "s" : ""}) · ${set.name.replace(" Set", "")} ${ownedInSet}/${setProps.length}</span>`;
+  return `${status}<br>${meta}`;
 }
 
 export function renderRouteBody(state, player, fork, steps) {
@@ -520,8 +537,10 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
 
         <div class="start-bar">
           <button class="btn btn-primary btn-lg" id="btn-start-game">Launch Campaign →</button>
-          <button class="btn btn-ghost btn-lg" id="btn-open-decks">Customize Decks (${setupOptions.disabledCards.length ? `${setupOptions.disabledCards.length} off` : "All on"})</button>
-          <button class="btn btn-ghost btn-lg" id="btn-open-rules">Read Rulebook</button>
+          <div class="start-bar-secondary">
+            <button class="btn btn-ghost" id="btn-open-decks">Customize Decks (${setupOptions.disabledCards.length ? `${setupOptions.disabledCards.length} off` : "All on"})</button>
+            <button class="btn btn-ghost" id="btn-open-rules">Read Rulebook</button>
+          </div>
         </div>
       </div>
 
@@ -605,7 +624,7 @@ function getActiveGuidedHint(state, current) {
 
 function getBuildActionInfo(state, player) {
   if (player.isAI || state.phase === "ended") {
-    return { enabled: false, label: "🏗️ Build Centers", tooltip: "Wait for your turn", hint: "" };
+    return { enabled: false, label: "🏗️ Build Centers", sub: "", tooltip: "Wait for your turn", hint: "" };
   }
   const ownedSets = [...new Set(getPlayerProperties(state, player.id).map((p) => p.setId))].filter((sid) =>
     ownsFullSet(state, player.id, sid)
@@ -614,6 +633,7 @@ function getBuildActionInfo(state, player) {
     return {
       enabled: false,
       label: "🏗️ Build Centers",
+      sub: "Need full color set",
       tooltip: "Own all endorsements sharing a color band to unlock Campaign Centers",
       hint: "",
     };
@@ -623,6 +643,7 @@ function getBuildActionInfo(state, player) {
     return {
       enabled: true,
       label: "🏗️ Build Centers ✨",
+      sub: "Ready to build",
       tooltip: "You can build Campaign Centers or an HQ right now!",
       hint: "",
     };
@@ -634,7 +655,8 @@ function getBuildActionInfo(state, player) {
   if (!onCorner && !onOwnedSet) {
     return {
       enabled: true,
-      label: "🏗️ Build (at corner/set)",
+      label: "🏗️ Build / Sell",
+      sub: "Stand on set/corner",
       tooltip: "You own a complete set! Stand on that set or any corner square to build (click to inspect/sell)",
       hint: "💡 Own a full set — land on that set or any corner square to build Centers.",
     };
@@ -642,6 +664,7 @@ function getBuildActionInfo(state, player) {
   return {
     enabled: true,
     label: "🏗️ Build / Sell",
+    sub: "",
     tooltip: "View your complete sets, building costs, or sell structures",
     hint: "",
   };
@@ -690,7 +713,7 @@ export function renderGameShell(state, uiState = {}) {
   const lapIncome = getLapIncome(state, current);
   const debateIn = roundsToDebate(state);
   const conventionIn = roundsToConvention(state);
-  const sidebarTab = uiState.sidebarTab || "wire";
+  const sidebarTab = uiState.sidebarTab || "rivals";
   const mobileTab = uiState.mobileTab || "map";
   const diceRolling = Boolean(uiState.diceRolling);
   const hoppingPlayerId = uiState.hoppingPlayerId || null;
@@ -713,6 +736,16 @@ export function renderGameShell(state, uiState = {}) {
     ? `Need ${formatMoney(NETWORKING_UPGRADE_COST[current.networking])} to upgrade Networking`
     : `Upgrade Networking to Level ${current.networking + 1}`;
 
+  const netSub = current.isAI
+    ? ""
+    : current.networking >= 3
+    ? "Max level"
+    : current.laps < 1
+    ? "After 1st Payday"
+    : current.cash < NETWORKING_UPGRADE_COST[current.networking]
+    ? `Need ${formatMoney(NETWORKING_UPGRADE_COST[current.networking])}`
+    : formatMoney(NETWORKING_UPGRADE_COST[current.networking]);
+
   const tradeDisabled =
     current.isAI || current.tradedThisTurn || current.tradePermits <= 0 || state.phase === "ended";
   const tradeTooltip = current.isAI
@@ -722,6 +755,14 @@ export function renderGameShell(state, uiState = {}) {
     : current.tradePermits <= 0
     ? "No Trade Permits remaining"
     : "Propose a trade with another candidate";
+
+  const tradeSub = current.isAI
+    ? ""
+    : current.tradedThisTurn
+    ? "1 per turn"
+    : current.tradePermits <= 0
+    ? "No permits left"
+    : `${current.tradePermits} permit${current.tradePermits === 1 ? "" : "s"}`;
 
   // On a human's first lap, fade the open endorsements they can't buy yet
   const lapViewer = !current.isAI ? current : state.players.find((p) => !p.isAI);
@@ -840,11 +881,11 @@ export function renderGameShell(state, uiState = {}) {
           </div>
           <div class="ev-bar"><span style="width:${pct}%"></span></div>
           <div class="pc-stats">
-            <span>💰 ${formatMoney(p.cash)}</span>
-            <span title="FEC Quarter payday income">📶 Lv.${p.networking} (${formatMoney(getNetworkingIncome(p))})</span>
-            <span title="Approval changes endorsement prices and contest rolls">📊 ${p.approval >= 0 ? "+" : ""}${p.approval} ${getApprovalTier(p.approval).name}</span>
-            <span title="FEC Quarter paydays completed">💵 FEC ×${p.laps}</span>
-            <span title="Trade Permits remaining">🤝 ${p.tradePermits}</span>
+            <span title="Available campaign cash">💰 ${formatMoney(p.cash)}</span>
+            <span title="FEC Quarter payday income">📶 Net Lv.${p.networking} (${formatMoney(getNetworkingIncome(p))}/lap)</span>
+            <span title="Approval changes endorsement prices and contest rolls">📊 ${p.approval >= 0 ? "+" : ""}${p.approval} (${getApprovalTier(p.approval).name})</span>
+            <span title="FEC Quarter paydays completed">💵 ${p.laps} Payday${p.laps === 1 ? "" : "s"}</span>
+            <span title="Trade Permits remaining">🤝 ${p.tradePermits} Permit${p.tradePermits === 1 ? "" : "s"}</span>
           </div>
           <div class="pc-badges">
             ${frontrunnerId === p.id ? `<span class="mini-badge grudge" title="Crossed 70% target EV with a wide lead: challengers get +1 on Contest rolls">🔦 Frontrunner</span>` : ""}
@@ -978,13 +1019,6 @@ export function renderGameShell(state, uiState = {}) {
       </div>
 
       <aside class="sidebar">
-        <div class="panel panel-candidates">
-          <h3>Candidates</h3>
-          ${sidebarPlayers}
-        </div>
-
-        ${renderGoalPanel(state, current, uiState.moving || diceRolling)}
-
         <div class="panel panel-actions">
           <h3>Campaign Actions</h3>
           ${!current.isAI && !current.inJail && !state.rolledThisTurn && !uiState.moving && !diceRolling && state.phase === "rolling" ? '<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel">Roll with travel options · ±1 for $50M</button>' : ""}
@@ -993,15 +1027,25 @@ export function renderGameShell(state, uiState = {}) {
             <button class="btn btn-sm btn-emerald" id="strategy" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" || current.hqTurn === state.turnCount ? "disabled" : ""}>Campaign HQ</button>
           </div>
           <div class="quick-actions">
-            <button class="btn btn-sm btn-navy" id="btn-open-build" title="${escapeHtml(buildInfo.tooltip)}" ${!buildInfo.enabled ? "disabled" : ""}>${buildInfo.label}</button>
-            <button class="btn btn-sm btn-emerald" id="btn-upgrade-net" title="${escapeHtml(netTooltip)}" ${!canUpgradeNet ? "disabled" : ""}>
-              📶 Net +1 ${current.networking < 3 ? `(${formatMoney(NETWORKING_UPGRADE_COST[current.networking])})` : "(MAX)"}
+            <button class="btn btn-sm btn-navy btn-stack" id="btn-open-build" title="${escapeHtml(buildInfo.tooltip)}" ${!buildInfo.enabled ? "disabled" : ""}>
+              <span>${buildInfo.label}</span>
+              ${buildInfo.sub ? `<span class="btn-sub">${escapeHtml(buildInfo.sub)}</span>` : ""}
             </button>
-            <button class="btn btn-sm btn-navy" id="btn-open-trade" title="${escapeHtml(tradeTooltip)}" ${tradeDisabled ? "disabled" : ""}>🤝 Trade (${current.tradePermits})</button>
-            <button class="btn btn-sm btn-ghost" id="btn-open-props">📋 My Properties</button>
+            <button class="btn btn-sm btn-emerald btn-stack" id="btn-upgrade-net" title="${escapeHtml(netTooltip)}" ${!canUpgradeNet ? "disabled" : ""}>
+              <span>📶 Net +1</span>
+              ${netSub ? `<span class="btn-sub">${escapeHtml(netSub)}</span>` : ""}
+            </button>
+            <button class="btn btn-sm btn-navy btn-stack" id="btn-open-trade" title="${escapeHtml(tradeTooltip)}" ${tradeDisabled ? "disabled" : ""}>
+              <span>🤝 Trade</span>
+              ${tradeSub ? `<span class="btn-sub">${escapeHtml(tradeSub)}</span>` : ""}
+            </button>
+            <button class="btn btn-sm btn-ghost btn-stack" id="btn-open-props">
+              <span>📋 My Properties</span>
+              <span class="btn-sub">${getPlayerProperties(state, current.id).length} held</span>
+            </button>
             ${
               state.options.contests
-                ? `<button class="btn btn-sm btn-crimson" id="btn-open-contest" style="grid-column:span 2" title="${escapeHtml(contestBlock || "Contest a rival's endorsement")}" ${current.isAI || contestBlock || uiState.moving || diceRolling ? "disabled" : ""}>⚔️ ${!current.isAI && (state.options.homeStart ? current.firstLap : current.laps < 1) ? "Contest (after Home Loop)" : "Contest an Endorsement"}</button>`
+                ? `<button class="btn btn-sm btn-crimson" id="btn-open-contest" style="grid-column:span 2" title="${escapeHtml(contestBlock || "Contest a rival's endorsement")}" ${current.isAI || contestBlock || uiState.moving || diceRolling ? "disabled" : ""}>⚔️ ${!current.isAI && (state.options.homeStart ? current.firstLap : current.laps < 1) ? "Contest (after Home Loop)" : !current.isAI && current.inJail ? "Contest (unavailable in Jail)" : !current.isAI && current.contestedThisTurn ? "Contest (1 per turn)" : "Contest an Endorsement"}</button>`
                 : ""
             }
             ${
@@ -1018,16 +1062,24 @@ export function renderGameShell(state, uiState = {}) {
           ${buildInfo.hint ? `<div class="action-hint">${escapeHtml(buildInfo.hint)}</div>` : ""}
         </div>
 
-        <div class="panel panel-wire">
-          <div class="sidebar-tabs">
+        <div class="panel panel-sidebar-main">
+          <div class="sidebar-tabs desktop-sidebar-tabs">
+            <button class="tab-btn ${sidebarTab === "rivals" ? "active" : ""}" data-sidebar-tab="rivals">👥 Rivals</button>
             <button class="tab-btn ${sidebarTab === "wire" ? "active" : ""}" data-sidebar-tab="wire">📰 Wire</button>
             <button class="tab-btn ${sidebarTab === "tracker" ? "active" : ""}" data-sidebar-tab="tracker">🎨 Sets</button>
           </div>
-          ${
-            sidebarTab === "wire"
-              ? `<div class="log-list">${logHTML}</div>`
-              : `<div class="log-list tracker-list">${trackerHTML}</div>`
-          }
+          <div class="sidebar-scroll-body">
+            <div class="sidebar-pane pane-rivals ${sidebarTab === "rivals" ? "active" : ""}">
+              ${sidebarPlayers}
+              ${renderGoalPanel(state, current, uiState.moving || diceRolling)}
+            </div>
+            <div class="sidebar-pane pane-wire ${sidebarTab === "wire" ? "active" : ""}">
+              <div class="log-list">${logHTML}</div>
+            </div>
+            <div class="sidebar-pane pane-tracker ${sidebarTab === "tracker" ? "active" : ""}">
+              <div class="log-list tracker-list">${trackerHTML}</div>
+            </div>
+          </div>
         </div>
       </aside>
     </main>
@@ -1107,6 +1159,11 @@ export function renderDeedCard(state, propertyId) {
   const owner = slot.ownerId ? getPlayerById(state, slot.ownerId) : null;
   const story = getStoryIn(state, prop.state);
   const currentRent = owner ? getPropertyRent(state, propertyId) : prop.rents[0];
+  const setProps = getSetProperties(prop.setId);
+  const otherStatesInSet = [...new Set(setProps.map((p) => p.state))].filter((c) => c !== prop.state);
+  const setDetail = otherStatesInSet.length
+    ? `${setProps.length} tiles (needs ${otherStatesInSet.join(", ")} for Centers)`
+    : `${setProps.length} tiles in ${st.name} (for Centers)`;
 
   return `
     <div class="deed-card">
@@ -1123,8 +1180,13 @@ export function renderDeedCard(state, propertyId) {
         <div class="deed-row"><span>4 Campaign Centers</span><strong>${formatMoney(prop.rents[4])}</strong></div>
         <div class="deed-row"><span>Campaign HQ</span><strong>${formatMoney(prop.rents[5])}</strong></div>
         <div class="deed-footer-meta">
-          <span>EV: ${st.ev} (${st.propsRequired} prop${st.propsRequired > 1 ? "s" : ""})</span>
-          <span>Center: ${formatMoney(prop.centerCost)} • HQ: ${formatMoney(prop.hqCost)}</span>
+          <div class="deed-meta-line">
+            <span>🗺️ <strong>${st.ev} EV</strong> (${st.propsRequired === 1 ? "1 tile wins state" : `${st.propsRequired} tiles in ${st.name}`})</span>
+            <span>Center ${formatMoney(prop.centerCost)} • HQ ${formatMoney(prop.hqCost)}</span>
+          </div>
+          <div class="deed-meta-line" style="color:var(--muted);font-size:11.5px">
+            <span>🎨 <strong>${set.name}:</strong> ${setDetail}</span>
+          </div>
         </div>
         ${
           owner
@@ -1221,8 +1283,8 @@ function renderGoalPanel(state, current, busy) {
     <div class="goal-foot"><span>${goalProgressText(state, player, goal)}</span><span>${goalReward(goal)}</span></div>
     <button class="btn btn-sm btn-ghost" id="btn-swap-goal" ${canSwap ? "" : "disabled"}>Swap for a new goal (${formatMoney(GOAL_SWAP_COST)})</button>`;
   return `
-    <div class="panel goal-panel">
-      <h3>🤫 ${humans.length > 1 ? `${escapeHtml(possessive(player))} Secret Goal` : "Your Secret Goal"}</h3>
+    <div class="goal-inline-card goal-panel">
+      <div class="goal-inline-title">🤫 ${humans.length > 1 ? `${escapeHtml(possessive(player))} Secret Goal` : "Your Secret Goal"}</div>
       ${humans.length > 1 ? `<details><summary>Tap to peek</summary>${body}</details>` : body}
     </div>`;
 }
@@ -1332,7 +1394,7 @@ export function renderContestBody(state, player) {
   const items = targets
     .map(({ prop, check, odds, change }) => {
       const owner = getPlayerById(state, state.ownership[prop.id].ownerId);
-      const { attack, defense, scrutiny } = getContestBonuses(state, player, prop.id);
+      const { attack, defense, scrutiny, homeTurf } = getContestBonuses(state, player, prop.id);
       const effects = state.players
         .filter((p) => change[p.id])
         .map((p) => `${p.id === player.id ? "You" : escapeHtml(p.name)} ${signed(change[p.id])} EV`)
@@ -1342,7 +1404,7 @@ export function renderContestBody(state, player) {
           <strong>${prop.name}</strong>
           <span style="color:${owner.color};font-weight:700">Held by ${escapeHtml(owner.name)}</span>
           <span>${effects ? `If you win: <strong>${effects}</strong>` : `<span style="color:var(--muted)">No EV change on its own</span>`}</span>
-          <span style="color:var(--muted)">Rolls: you ${signed(attack)}, them ${signed(defense)}${scrutiny ? ` • <strong style="color:var(--crimson)">🔦 +1 Scrutiny</strong>` : ""}</span>
+          <span style="color:var(--muted)">Rolls: you ${signed(attack)}, them ${signed(defense)}${scrutiny ? ` • <strong style="color:var(--crimson)">🔦 +1 Scrutiny</strong>` : ""}${homeTurf ? ` • <strong>🏠 +1 Home turf</strong>` : ""}</span>
           <button class="btn btn-sm btn-crimson contest-btn" data-contest="${prop.id}" ${check.ok ? "" : "disabled"}>
             ${check.ok ? `Contest • ${formatMoney(getContestCost(state, player, prop.id))} (${Math.round(odds * 100)}%)` : check.reason}
           </button>
@@ -1392,6 +1454,7 @@ export function renderMyPropertiesBody(state, player) {
       const set = PROPERTY_SETS[prop.setId];
       const mVal = getMortgageValue(prop.id);
       const uCost = getUnmortgageCost(prop.id);
+      const baseSellVal = getMilitaryBaseSellValue(prop.id, slot);
       return `
         <div class="prop-item" style="--set-color:${set.color}">
           <strong>${prop.name}</strong>
@@ -1400,7 +1463,7 @@ export function renderMyPropertiesBody(state, player) {
           <span>${slot.hasHQ ? "🏢 HQ" : `${slot.centers}/4 Centers`}${slot.militaryBase ? " • 🎖 Base" : ""}</span>
           ${
             slot.militaryBase && player.careerId !== "military_leader" && !player.hasMilitaryVP
-              ? `<button class="btn btn-sm btn-primary" data-sell-base="${prop.id}">Sell Base (+$100M)</button>`
+              ? `<button class="btn btn-sm btn-primary" data-sell-base="${prop.id}">Sell Base (+${formatMoney(baseSellVal)})</button>`
               : ""
           }
           ${

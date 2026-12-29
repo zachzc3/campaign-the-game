@@ -29,12 +29,13 @@ export function getContestCost(state, attacker, propertyId) {
   return Math.round((cost * COST_MULTIPLIER * discount) / 5) * 5;
 }
 
-// Dice bonuses for both sides: approval, running mates and the news can help either, and buildings and bases dig the defender in
+// Dice bonuses for both sides: approval, running mates and the news can help either, and buildings, bases, and home turf dig the defender in
 export function getContestBonuses(state, attacker, propertyId) {
   const slot = state.ownership[propertyId];
   const owner = getPlayerById(state, slot.ownerId);
   const code = PROPERTY_MAP[propertyId].state;
   const scrutiny = getFrontrunnerId(state) === owner.id && attacker.id !== owner.id ? 1 : 0;
+  const homeTurf = owner.homeState === code ? 1 : 0;
   const shared = (player, side) =>
     getApprovalTier(player.approval).contest +
     mateEffect(player, side, 0) +
@@ -42,8 +43,9 @@ export function getContestBonuses(state, attacker, propertyId) {
     newsEffect(state, code, side, 0);
   return {
     attack: shared(attacker, "attack") + scrutiny,
-    defense: shared(owner, "defense") + (slot.hasHQ ? 5 : slot.centers) + (slot.militaryBase ? 1 : 0),
+    defense: shared(owner, "defense") + (slot.hasHQ ? 5 : slot.centers) + (slot.militaryBase ? 1 : 0) + homeTurf,
     scrutiny: Boolean(scrutiny),
+    homeTurf: Boolean(homeTurf),
   };
 }
 

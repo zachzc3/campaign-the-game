@@ -260,8 +260,17 @@ export function aiEvaluateTrade(state, toPlayer, giveProps, receiveProps, cashDe
     if (isReceiving && ownedCount + 1 === setProps.length) v *= 1.45;
     if (!isReceiving && ownedCount === setProps.length) v *= 1.6;
     const stateOwner = getStateControl(state, prop.state);
-    // States get much harder to pry loose as Election Day approaches
-    if (!isReceiving && stateOwner === toPlayer.id) v *= getRoundsLeft(state) <= 10 ? 4 : 1.8;
+    // States get much harder to pry loose as Election Day approaches, and flush bots protect their won states & home turf
+    if (!isReceiving && stateOwner === toPlayer.id) {
+      v *= getRoundsLeft(state) <= 10 ? 4 : 1.8;
+      if (toPlayer.cash >= 400) v *= 1.35;
+    }
+    if (!isReceiving && prop.state === toPlayer.homeState) {
+      v *= 2.2;
+    }
+    if (!isReceiving && state.options?.aiDifficulty !== "casual" && buyer.id !== toPlayer.id) {
+      if (previewStateControl(state, pid, buyer.id) === buyer.id) v *= 1.25;
+    }
     return v;
   };
 

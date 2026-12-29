@@ -57,7 +57,7 @@ import {
   upgradeNetworking,
   useInspireCard,
 } from "./engine/rules.js";
-import { BID_STEP, finishBotBidding, getOpeningPrice, raiseByBot } from "./engine/auction.js";
+import { BID_STEP, finishBotBidding, getOpeningPrice, hasEligibleRivals, raiseByBot } from "./engine/auction.js";
 import { contestProperty } from "./engine/contest.js";
 import { CONVENTION_ROUND, chooseMate, closeConvention } from "./engine/convention.js";
 import { NEWS_EVERY, NEWS_FIRST_ROUND, NEWS_LENGTH, getHeadline } from "./engine/news.js";
@@ -127,7 +127,7 @@ let aiBusy = false;
 let lastQuipTurn = 0;
 let activeModalDismiss = null;
 let uiState = {
-  sidebarTab: "wire",
+  sidebarTab: "rivals",
   mobileTab: "map",
   diceRolling: false,
   hoppingPlayerId: null,
@@ -451,6 +451,9 @@ function renderGame() {
   appEl.querySelectorAll("[data-mobile-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       uiState.mobileTab = btn.dataset.mobileTab;
+      if (uiState.mobileTab === "wire" && uiState.sidebarTab === "rivals") {
+        uiState.sidebarTab = "wire";
+      }
       renderGame();
     });
   });
@@ -578,12 +581,15 @@ function renderGame() {
       if (tile.type === "property") {
         const prop = PROPERTY_MAP[tile.propertyId];
         const set = PROPERTY_SETS[prop.setId];
+        const st = STATES[prop.state];
+        const setProps = getSetProperties(prop.setId);
         const slot = gameState.ownership[tile.propertyId];
         const owner = slot.ownerId ? getPlayerById(gameState, slot.ownerId) : null;
         showLens(`
           <div class="hover-lens-title">${escapeHtml(prop.name)}</div>
           <div class="hover-lens-bar" style="background:${set.color}"></div>
-          <div>${set.name} • ${STATES[prop.state].name} (${STATES[prop.state].ev} EV)</div>
+          <div>${st.name}: <strong>${st.ev} EV</strong> (${st.propsRequired} tile${st.propsRequired > 1 ? "s" : ""})</div>
+          <div>${set.name}: ${setProps.length} tiles (for Centers)</div>
           <div>Cost: <strong>${formatMoney(prop.cost)}</strong> • Charge: <strong>${slot.mortgaged ? "$0 (Mtg)" : formatMoney(owner ? getPropertyRent(gameState, prop.id) : prop.rents[0])}</strong></div>
           <div>${owner ? `Owner: <strong style="color:#93c5fd">${escapeHtml(owner.name)}</strong>` : "Available"}</div>
         `);
@@ -718,6 +724,7 @@ function withRoute(player, steps, onReady) {
   uiState.moving = true;
   renderGame();
   const clearPreview = () => {
+    modalRoot.querySelector(".route-backdrop")?.classList.remove("route-previewing");
     appEl.querySelectorAll(".route-preview").forEach((el) => el.classList.remove("route-preview"));
     appEl.querySelectorAll(".route-landing-preview").forEach((el) => el.classList.remove("route-landing-preview"));
   };
@@ -730,6 +737,7 @@ function withRoute(player, steps, onReady) {
       el.querySelectorAll("[data-route]").forEach((btn) => {
         const preview = () => {
           clearPreview();
+          el.classList.add("route-previewing");
           appEl.querySelector(`[data-route-strip="${btn.dataset.route}"]`)?.classList.add("route-preview");
           appEl.querySelector(`[data-tile-index="${btn.dataset.landing}"]`)?.classList.add("route-landing-preview");
         };
@@ -1017,25 +1025,36 @@ function settleAuction(propertyId, price, leaderId) {
   return `🔨 ${winner.name} won ${prop.shortName} at auction for ${formatMoney(price)}`;
 }
 
-function getHumanBidders(propertyId) {
-  return gameState.players.filter((p) => !p.isAI && isOpenTo(gameState, p, propertyId));
+function getHumanBidders(propertyId, excludeId = null) {
+  return gameState.players.filter((p) => !p.isAI && p.id !== excludeId && isOpenTo(gameState, p, propertyId));
 }
 
-function openAuctionModal(propertyId, onDone, intro = "") {
+function openAuctionModal(propertyId, onDone, { intro = "", passerId = null, excludePasser = false } = {}) {
   const prop = PROPERTY_MAP[propertyId];
+  const permanentExclude = excludePasser ? passerId : null;
+  // If no human is eligible to bid (e.g. solo human voluntarily passed), let bots settle immediately
+  if (!getHumanBidders(propertyId, permanentExclude).some((p) => p.cash >= getOpeningPrice(propertyId) + BID_STEP)) {
+    const { price, leaderId } = finishBotBidding(gameState, propertyId, getOpeningPrice(propertyId), null, permanentExclude);
+    const summary = settleAuction(propertyId, price, leaderId);
+    showToast(summary);
+    persist();
+    onDone();
+    return;
+  }
   // Bots answer every bid, so a human left leading has outbid them all
   let price = getOpeningPrice(propertyId);
   let leaderId = null;
-  const letBotAnswer = () => {
-    const raise = raiseByBot(gameState, propertyId, price, leaderId);
+  const letBotAnswer = (extraExclude = null) => {
+    const raise = raiseByBot(gameState, propertyId, price, leaderId, extraExclude || permanentExclude);
     if (raise) ({ price, leaderId } = raise);
   };
-  letBotAnswer();
+  // Never let the passing candidate place the opening bid before others even see the auction
+  letBotAnswer(passerId);
 
   const renderAuction = () => {
     const leader = leaderId ? getPlayerById(gameState, leaderId) : null;
     const humanLeads = Boolean(leader && !leader.isAI);
-    const humanBidders = getHumanBidders(propertyId).filter((hp) => hp.id !== leaderId);
+    const humanBidders = getHumanBidders(propertyId, permanentExclude).filter((hp) => hp.id !== leaderId);
     const body = `
       ${intro ? `<p style="margin-top:0;text-align:center">${escapeHtml(intro)}</p>` : ""}
       ${renderDeedCard(gameState, propertyId)}
@@ -1064,7 +1083,7 @@ function openAuctionModal(propertyId, onDone, intro = "") {
         cls: humanLeads ? "btn-primary" : "btn-ghost",
         onClick: () => {
           // Once the humans drop out, the bots settle it between themselves
-          if (!humanLeads) ({ price, leaderId } = finishBotBidding(gameState, propertyId, price, leaderId));
+          if (!humanLeads) ({ price, leaderId } = finishBotBidding(gameState, propertyId, price, leaderId, permanentExclude));
           const summary = settleAuction(propertyId, price, leaderId);
           if (!humanLeads) showToast(summary);
           persist();
@@ -1084,13 +1103,23 @@ function openAuctionModal(propertyId, onDone, intro = "") {
   renderAuction();
 }
 
-// A bot passed on this one. Humans who could bid get a say; otherwise it settles straight away.
+// A bot passed on this one. Only run an auction if at least one rival is eligible to bid.
 function auctionAfterBotPass(player, propertyId, onDone) {
-  if (getHumanBidders(propertyId).some((p) => p.cash >= getOpeningPrice(propertyId) + BID_STEP)) {
-    renderGame();
-    return openAuctionModal(propertyId, () => onDone(null), `${player.name} passed on this one.`);
+  if (!hasEligibleRivals(gameState, propertyId, player.id)) {
+    addLog(gameState, `${player.name} passes on ${PROPERTY_MAP[propertyId].name}.`);
+    return onDone(`${player.name} passed on ${PROPERTY_MAP[propertyId].shortName}`);
   }
-  const { price, leaderId } = finishBotBidding(gameState, propertyId, getOpeningPrice(propertyId), null);
+  const listPrice = getPurchasePrice(gameState, player, propertyId);
+  const couldAfford = player.cash >= listPrice;
+  const excludePasser = couldAfford;
+  const intro = couldAfford
+    ? `${player.name} passed on this endorsement — sent to auction.`
+    : `${player.name} couldn't afford ${formatMoney(listPrice)} — sent to auction.`;
+  if (getHumanBidders(propertyId, excludePasser ? player.id : null).some((p) => p.cash >= getOpeningPrice(propertyId) + BID_STEP)) {
+    renderGame();
+    return openAuctionModal(propertyId, () => onDone(null), { intro, passerId: player.id, excludePasser });
+  }
+  const { price, leaderId } = finishBotBidding(gameState, propertyId, getOpeningPrice(propertyId), null, excludePasser ? player.id : null);
   onDone(settleAuction(propertyId, price, leaderId));
 }
 
@@ -1208,14 +1237,22 @@ function presentLandingModal(player, landing, onDone) {
   }
 
   if (landing.kind === "buy_property") {
+    const listPrice = getPurchasePrice(gameState, player, landing.propertyId);
+    const canAfford = player.cash >= listPrice;
+    const canAuction = Boolean(gameState.options?.auctions) && hasEligibleRivals(gameState, landing.propertyId, player.id);
+    const passLabel = canAuction
+      ? "Pass (Send to Auction)"
+      : gameState.options?.auctions
+      ? "Pass (No eligible rival bidders)"
+      : "Pass";
     showModal({
       title: `Available Endorsement`,
       body: `<p><strong>${forecast(gameState,player,landing.prop)}</strong></p>` + renderDeedCard(gameState, landing.propertyId) + approvalPriceNote(player, landing.prop) + rivalWinWarning(player, landing.prop),
       buttons: [
         {
-          label: `Buy for ${formatMoney(getPurchasePrice(gameState, player, landing.propertyId))}`,
+          label: `Buy for ${formatMoney(listPrice)}`,
           cls: "btn-emerald",
-          disabled: player.cash < getPurchasePrice(gameState, player, landing.propertyId),
+          disabled: !canAfford,
           onClick: () => {
             const res = buyProperty(gameState, player.id, landing.propertyId);
             toastRivalWin(res, landing.prop);
@@ -1229,11 +1266,21 @@ function presentLandingModal(player, landing, onDone) {
           },
         },
         {
-          label: gameState.options?.auctions ? "Pass (Send to Auction)" : "Pass",
+          label: passLabel,
           cls: "btn-ghost",
           onClick: () => {
-            if (gameState.options?.auctions) openAuctionModal(landing.propertyId, onDone);
-            else onDone();
+            if (canAuction) {
+              const intro = canAfford
+                ? `${player.name} passed at list price — rivals now bid.`
+                : `${player.name} couldn't afford ${formatMoney(listPrice)} — sent to auction.`;
+              openAuctionModal(landing.propertyId, onDone, {
+                intro,
+                passerId: player.id,
+                excludePasser: canAfford,
+              });
+            } else {
+              onDone();
+            }
           },
         },
       ],
@@ -1242,18 +1289,22 @@ function presentLandingModal(player, landing, onDone) {
   }
 
   if (landing.kind === "own_property") {
-    const buttons = [];
-    if (landing.canBuildAny) {
-      buttons.push({
+    if (!landing.canBuildAny) {
+      showToast(`🏛️ Landed on your own endorsement (${landing.prop.shortName}).`);
+      onDone();
+      return;
+    }
+    const buttons = [
+      {
         label: "🏗️ Open Build Manager",
         cls: "btn-emerald",
         onClick: () => { onDone(); openBuildModal(); },
-      });
-    }
-    buttons.push({ label: "Continue", cls: "btn-navy", onClick: onDone });
+      },
+      { label: "Continue", cls: "btn-navy", onClick: onDone },
+    ];
     showModal({
       title: `Your Endorsement: ${landing.prop.name}`,
-      body: `${renderDeedCard(gameState, landing.propertyId)}<p style="text-align:center;font-size:13px">${landing.canBuildAny ? "You own the entire set — you can build Campaign Centers right now!" : "You already hold this endorsement."}</p>`,
+      body: `${renderDeedCard(gameState, landing.propertyId)}<p style="text-align:center;font-size:13px">You own the entire color set — you can build Campaign Centers right now!</p>`,
       buttons,
     });
     return;
@@ -1421,8 +1472,10 @@ function presentLandingModal(player, landing, onDone) {
   if (landing.kind === "special") {
     playCard();
     const card = landing.card;
+    const isHostile =
+      card.kind === "instant" && Boolean(card.effect?.cashToPot || card.effect?.approval < 0 || card.effect?.skipTurns);
     const buttons = [];
-    if (player.protestCards > 0 && card.kind === "instant" && (card.effect?.cashToPot || card.effect?.approval < 0 || card.effect?.skipTurns)) {
+    if (player.protestCards > 0 && isHostile) {
       buttons.push({
         label: "📢 Protest! (Block Penalty)",
         cls: "btn-emerald",
@@ -1446,7 +1499,7 @@ function presentLandingModal(player, landing, onDone) {
     });
     showModal({
       title: `⚡ SPECIAL ABILITY: ${card.name}`,
-      body: `<p style="font-size:14.5px">${escapeHtml(card.text)}</p><p style="font-size:12px;color:var(--muted)">Special Ability cards cannot be declined (unless blocked with a Protest card).</p>`,
+      body: `<p style="font-size:14.5px">${escapeHtml(card.text)}</p>${isHostile ? `<p style="font-size:12px;color:var(--muted)">Hostile Special Ability cards cannot be declined (unless blocked with a Protest card).</p>` : ""}`,
       dismissible: false,
       buttons,
     });
@@ -2374,11 +2427,11 @@ function openRulesModal() {
           <li><strong>Swing States:</strong> once every endorsement in a state is claimed, whoever holds the most wins its Electoral Votes. The governor breaks ties. Trades can flip a state at any time. (Can be turned off at setup.)</li>
           <li><strong>Property Sets (25)</strong> share a color band. Own the full set to build Campaign Centers (1–4) and a Campaign HQ while standing on that set <em>or</em> any corner square.</li>
         </ul>
-        <p><strong>Auctions &amp; Mortgages:</strong> If anyone, bots included, passes on an open endorsement, it goes to auction (when enabled). Bots answer each bid, and if you stop bidding they settle it among themselves. Raise emergency cash by mortgaging unbuilt endorsements (50% value; unmortgage for 55%) or selling buildings (50% value).</p>
+        <p><strong>Auctions &amp; Mortgages:</strong> If anyone passes on an open endorsement and at least one rival is eligible to bid, it goes to auction (when enabled; candidates who voluntarily pass despite affording list price sit out that auction). Bots answer each bid, and if you stop bidding they settle it among themselves. Raise emergency cash by mortgaging unbuilt endorsements (50% value; unmortgage for 55%) or selling buildings (50% value).</p>
         <p><strong>Networking (FEC Quarter Income):</strong> ${NETWORKING_INCOME.map((income, level) => `Lv.${level} = ${formatMoney(income)}`).join(", ")} per lap. Upgrade after your 1st lap ($250M / $500M / $1B).</p>
         <p><strong>Region Bonus:</strong> Whoever holds the most Electoral Votes in a region (Northeast, South, Midwest or West) collects an extra ${formatMoney(REGION_BONUS)} each time they pass FEC Quarter. A tie pays nobody. The cards under the map show who leads.</p>
         <p><strong>Debates:</strong> Every 10 rounds, everyone secretly bids up to $300M on debate prep. The highest bid gains 5 Approval and the lowest loses 2 (unless it's a tie for last). Every bid is spent and goes to the Donor Ball. If the top bids tie, the candidate with fewer Electoral Votes wins. There's no debate in the final round.</p>
-        <p><strong>Contests:</strong> Once nationwide campaigning opens, you can contest one rival endorsement per turn. It costs twice the list price plus 2 Public Approval, win or lose. Both sides roll two dice and the higher total takes it (ties go to the defender). The defender adds +1 per Campaign Center, +5 for an HQ and +1 for a Military Base. If you win, its buildings are torn down and the loser gains 1 Approval. A contested endorsement is then safe for 3 rounds.</p>
+        <p><strong>Contests:</strong> Once nationwide campaigning opens, you can contest one rival endorsement per turn. It costs twice the list price plus 2 Public Approval, win or lose. Both sides roll two dice and the higher total takes it (ties go to the defender). The defender adds +1 per Campaign Center, +5 for an HQ, +1 for a Military Base, and +1 on their Home State. If you win, its buildings are torn down and the loser gains 1 Approval. A contested endorsement is then safe for 3 rounds.</p>
         <p><strong>Secret Goals:</strong> Before turn 1, everyone picks one of two hidden goals. Finish it and you collect cash and +${GOAL_APPROVAL} Approval, everyone finds out what it was, and you pick another. Goals are checked at the end of every turn. Don't like yours? Swap it on your turn for ${formatMoney(GOAL_SWAP_COST)}. No new goals are dealt in the last 2 rounds. (Can be turned off at setup.)</p>
         <ul>${GOALS.map((g) => `<li>${g.icon} <strong>${g.name}:</strong> ${g.text} (${formatMoney(g.cash)})</li>`).join("")}</ul>
         <p><strong>Rival Personalities:</strong> Each bot has a style you can pick at setup, or leave to chance: ${PERSONALITIES.map((x) => `${x.icon} <strong>${x.title}</strong> (${x.summary.charAt(0).toLowerCase()}${x.summary.slice(1, -1)})`).join(", ")}.</p>

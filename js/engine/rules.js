@@ -130,6 +130,7 @@ export function buyProperty(state, playerId, propertyId, customPrice = null) {
   player.cash -= price;
   slot.ownerId = playerId;
   slot.mortgaged = false;
+  slot.acquiredPrice = price;
 
   const after = calculatePlayerEV(state, playerId);
   const gainedEV = after.ev - prevEV;
@@ -327,14 +328,21 @@ export function placeMilitaryBase(state, playerId, propertyId) {
   return { ok: true };
 }
 
+// Cap Military Base decommission refund at $100M and 50% of acquisition/list price to prevent buy-and-sell arbitrage
+export function getMilitaryBaseSellValue(propertyId, slot) {
+  const basis = slot?.acquiredPrice ?? PROPERTY_MAP[propertyId]?.cost ?? 0;
+  return Math.max(10, Math.min(100, Math.round(basis * 0.5)));
+}
+
 export function sellMilitaryBase(state, playerId, propertyId) {
   const player = getPlayerById(state, playerId);
   const slot = state.ownership[propertyId];
   if (!player || !slot || slot.ownerId !== playerId || !slot.militaryBase) return { ok: false };
+  const refund = getMilitaryBaseSellValue(propertyId, slot);
   slot.militaryBase = false;
-  player.cash += 100;
-  addLog(state, `🎖️ ${player.name} ${verb(player, "decommissions", "decommission")} the Military Base on ${PROPERTY_MAP[propertyId].name} for $100M.`, "money");
-  return { ok: true };
+  player.cash += refund;
+  addLog(state, `🎖️ ${player.name} ${verb(player, "decommissions", "decommission")} the Military Base on ${PROPERTY_MAP[propertyId].name} for ${formatMoney(refund)}.`, "money");
+  return { ok: true, refund };
 }
 
 export function useInspireCard(state, playerId) {
