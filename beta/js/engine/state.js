@@ -4,7 +4,7 @@ import {random} from "../random.js";
 
 import { STATES, ELECTORAL_VOTES_TO_WIN } from "../data/states.js";
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
-import { BOARD_TILES } from "../data/board.js";
+import { BOARD_TILES, CORNER_INDICES } from "../data/board.js";
 import { REGIONS, REGION_OF, getHomeStatePool } from "../data/regions.js";
 import { PERSONALITY_MAP } from "../data/personalities.js";
 import { assignPersonalities } from "./personality.js";
@@ -14,7 +14,7 @@ import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS, INSPIRE_CARD
 
 export const BLITZ_TARGET = 180;
 
-export const SAVE_KEY = "campaign_the_game_save_v4_beta" /* v4: forked board, so older saves no longer fit */;
+export const SAVE_KEY = "campaign_the_game_save_v5_beta" /* v5: 80-space Tabletop board with mayors, so v4 saves no longer fit */;
 
 export const PLAYER_COLORS = [
   { id: "dem", name: "Royal Blue", hex: "#1d4ed8", light: "#dbeafe" },
@@ -123,7 +123,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
       cash: 1500 + (career.extraCash || 0), // $1.5B Super PAC + career bonus
       networking: career.networking,
       approval: career.approval,
-      position: options.tabletop?16:0,
+      position: options.tabletop?CORNER_INDICES.fec:0,
       laps: 0,
       homeState: null,
       homeRegion: null,

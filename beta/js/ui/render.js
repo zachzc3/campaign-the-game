@@ -396,11 +396,11 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
       <div class="hero">
         <span class="hero-badge">Custom Campaign</span>
         <h1>Campaign: The Game</h1>
-        <p>Court endorsements across all 50 states and Washington D.C. ${setupOptions.tabletop===false?"Collect 63 endorsements across 25 sets":"Win states across 51 endorsements and 17 coalitions"}, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>—or lead the count on Election Day.</p>
+        <p>Court endorsements across all 50 states and Washington D.C. ${setupOptions.tabletop===false?"Collect 63 endorsements across 25 sets":"Win states across 63 endorsements and 25 property sets"}, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>—or lead the count on Election Day.</p>
       </div>
 
       <div class="setup-card">
-        <div class="boards5"><label>Board<select id="board5"><option value="table">Tabletop · 64 spaces</option><option value="legacy" ${setupOptions.tabletop===false?'selected':''}>Legacy · 80 spaces</option></select></label>
+        <div class="boards5"><label>Board<select id="board5"><option value="table">Tabletop · 80 spaces</option><option value="legacy" ${setupOptions.tabletop===false?'selected':''}>Legacy · 80 spaces</option></select></label>
         ${setupOptions.tabletop===false?'Original forked routes and 63 offices':`<label><input type="checkbox" id="gold5" ${setupOptions.gold===false?'':'checked'}> Gold Campaign Die</label><small>Nationwide from turn one · 4 airports · 17 coalitions</small>`}</div>
         ${setup(setupOptions)}
         <div class="edition"><button class="btn" id="homeMenu">← Menu</button>
@@ -1196,7 +1196,7 @@ export function renderDeedCard(state, propertyId) {
         <div class="deed-row"><span>Campaign HQ</span><strong>${formatMoney(prop.rents[5])}</strong></div>
         <div class="deed-footer-meta">
           <div class="deed-meta-line">
-            <span>${state.options.tabletop?"🗺️ <strong>"+st.ev+" EV</strong> · winner takes all":`🗺️ <strong>${st.ev} EV</strong> (${st.propsRequired === 1 ? "1 tile wins state" : `${st.propsRequired} tiles in ${st.name}`})`}</span>
+            <span>${state.options.tabletop?"🗺️ <strong>"+st.ev+" EV</strong> · "+(st.propsRequired>1?"hold all "+st.propsRequired+" to win":"winner takes all"):`🗺️ <strong>${st.ev} EV</strong> (${st.propsRequired === 1 ? "1 tile wins state" : `${st.propsRequired} tiles in ${st.name}`})`}</span>
             <span>Center ${formatMoney(prop.centerCost)} • HQ ${formatMoney(prop.hqCost)}</span>
           </div>
           <div class="deed-meta-line" style="color:var(--muted);font-size:11.5px">
@@ -1244,7 +1244,7 @@ export function renderStateInspector(state, stateCode) {
     <p style="margin-top:0;font-size:13.5px">
       <strong>${st.name}</strong> carries <strong>${st.ev} Electoral Votes</strong> and
       ${
-        state.options.tabletop ? "is winner-take-all: whoever holds its endorsement gets all "+st.ev+" EV." : st.propsRequired > 1 && state.options.swingStates
+        state.options.tabletop ? (st.propsRequired>1 ? "needs all <strong>"+st.propsRequired+" endorsements</strong>, the governor and both mayors. Hold every one and all "+st.ev+" EV are yours." : "is winner-take-all: whoever holds its endorsement gets all "+st.ev+" EV.") : st.propsRequired > 1 && state.options.swingStates
           ? `has <strong>${st.propsRequired} endorsements</strong>. Once all are claimed, whoever holds the most wins it, and the governor breaks ties.`
           : `requires <strong>${st.propsRequired} endorsement${st.propsRequired > 1 ? "s" : ""}</strong> to capture.`
       }
