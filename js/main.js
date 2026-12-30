@@ -1289,6 +1289,7 @@ function onHumanRoll() {
   const game = gameState;
 
   const { dice, sum, isDoubles } = rollMove(gameState);
+  const [d1, d2] = dice;
   gameState.lastDice = dice;
   gameState.lastRollSum = sum;
   campaignDie(gameState,player);
@@ -1328,10 +1329,10 @@ function onHumanRoll() {
         renderGame();
         return;
       }
-      addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} DOUBLES (${d1}+${d2}=${sum})! Roll again after resolving.`);
+      addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} DOUBLES (${dice.join("+")}=${sum})! Roll again after resolving.`);
     } else {
       player.doublesStreak = 0;
-      addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} ${d1}+${d2}=${sum}.`);
+      addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} ${dice.join("+")}=${sum}.`);
     }
 
     chooseTravel(player, sum, steps => withRoute(player, steps, () => {
@@ -1957,6 +1958,7 @@ function runOneAIRoll(player) {
   }
 
   const { dice, sum, isDoubles } = rollMove(gameState);
+  const [d1, d2] = dice;
   gameState.lastDice = dice;
   gameState.lastRollSum = sum;
   campaignDie(gameState,player);
@@ -1983,10 +1985,10 @@ function runOneAIRoll(player) {
       sendToJail(gameState, player, "3 doubles in a row");
       return finishTurn();
     }
-    addLog(gameState, `🎲 ${player.name} rolls DOUBLES (${d1}+${d2}=${sum})!`);
+    addLog(gameState, `🎲 ${player.name} rolls DOUBLES (${dice.join("+")}=${sum})!`);
   } else {
     player.doublesStreak = 0;
-    addLog(gameState, `🎲 ${player.name} rolls ${d1}+${d2}=${sum}.`);
+    addLog(gameState, `🎲 ${player.name} rolls ${dice.join("+")}=${sum}.`);
   }
 
   const fork = forkAhead(player, sum);
