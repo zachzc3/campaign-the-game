@@ -13,10 +13,12 @@ import {campaignDie,invest,airfields} from '../js/engine/table.js'
 import {edition} from '../js/edition.js'
 const seats=[{careerId:'senator'},{careerId:'governor'}]
 const s=createGameState(seats,{tabletop:true,homeStart:false})
-assert.equal(PROPERTIES.length,51)
-assert.equal(Object.keys(PROPERTY_SETS).length,17)
-assert.equal(BOARD_TILES.length,64)
-assert.equal(new Set(BOARD_TILES.filter(t=>t.propertyId).map(t=>t.propertyId)).size,51)
+assert.equal(PROPERTIES.length,63)
+assert.equal(Object.keys(PROPERTY_SETS).length,25)
+assert.equal(BOARD_TILES.length,80)
+assert.equal(new Set(BOARD_TILES.filter(t=>t.propertyId).map(t=>t.propertyId)).size,63)
+for(let i=0;i<80;i+=20)assert.equal(BOARD_TILES[i].type,'corner')
+assert.equal(s.players[0].position,CORNER_INDICES.fec)
 assert.equal(BOARD_TILES.filter(t=>t.type==='airport').length,4)
 assert.equal(BOARD_TILES.filter(t=>t.type==='news').length,2)
 assert.equal(new Set(Object.values(REGIONS).flatMap(r=>r.states)).size,51)
@@ -29,26 +31,36 @@ edition()
 const p=s.players[0]
 s.phase='rolling'
 const ca=getStateProperties('CA')[0].id
-// Winner-take-all: one purchase wins every California vote, priced like a fully built state
-assert.equal(PROPERTIES.find(x=>x.id===ca).cost,635)
-assert.equal(buyProperty(s,p.id,ca).gainedEV,55)
+// Winner-take-all: California needs the governor and both mayors, then pays all 55 votes
+const cal=getStateProperties('CA').map(x=>x.id)
+assert.equal(cal.length,3)
+assert.equal(buyProperty(s,p.id,cal[0]).gainedEV||0,0)
+assert.equal(calculatePlayerEV(s,p.id).ev,0)
+const rival=s.players[1]
+buyProperty(s,rival.id,cal[1])
+assert.equal(calculatePlayerEV(s,rival.id).ev,0)
+s.ownership[cal[1]].ownerId=null
+buyProperty(s,p.id,cal[1])
+assert.equal(buyProperty(s,p.id,cal[2]).gainedEV,55)
 assert.equal(calculatePlayerEV(s,p.id).ev,55)
 s.turnCount++
 assert.equal(invest(s,p,ca),false)
 assert.equal(planElectionNight({...s,winnerId:p.id}).calls[0].ev,55)
 assert.equal(Math.round(forecastRace(s).rows.reduce((n,r)=>n+r.projected,0)),538)
-const rent=getPropertyRent(s,ca)
-for(const k of ['OR','WA'])s.ownership[getStateProperties(k)[0].id].ownerId=p.id
-assert.equal(getPropertyRent(s,ca),Math.round(1.25*rent))
-for(const dir of [1,-1])for(let i=0;i<64;i++){
+const ak=getStateProperties('AK')[0].id
+s.ownership[ak].ownerId=p.id
+const rent=getPropertyRent(s,ak)
+s.ownership[getStateProperties('HI')[0].id].ownerId=p.id
+assert.equal(getPropertyRent(s,ak),Math.round(1.25*rent))
+for(const dir of [1,-1])for(let i=0;i<80;i++){
  p.position=i;p.direction=dir
- assert.equal(tileAfter(p,64),i)
+ assert.equal(tileAfter(p,80),i)
  assert.equal(tileAfter(p,7),wrap(i+dir*7))
 }
-p.position=14;p.direction=1;p.turnAt={corner:16,dir:-1,offset:0}
+p.position=18;p.direction=1;p.turnAt={corner:20,dir:-1,offset:0}
 movePlayerBy(s,p,5)
-assert.equal(p.position,13)
-p.position=48;p.turnAt={corner:48,dir:1,offset:16}
+assert.equal(p.position,17)
+p.position=60;p.turnAt={corner:60,dir:1,offset:20}
 movePlayerBy(s,p,2)
 assert.equal(p.position,2)
 p.position=BOARD_TILES.findIndex(t=>t.type==='airport')
@@ -64,5 +76,5 @@ assert.equal(getStateProperties('CA').length,3)
 assert.equal(CORNER_INDICES.jail,13)
 assert.equal(old.players[0].position,0)
 selectBoard(true)
-assert.equal(BOARD_TILES.length,64)
+assert.equal(BOARD_TILES.length,80)
 console.log('Tabletop scoring, corners, routes, gold die and Legacy switching passed')

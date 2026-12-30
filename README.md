@@ -1,6 +1,6 @@
 # Campaign: The Game — Version 5.0
 
-Tabletop Edition starts on a 64-space board with 51 jurisdictions, 17 coalitions and four airports. Every state is winner-take-all: whoever holds a state gets all of its electoral votes. Custom setup lets you disable the gold Campaign Die or play the original 80-space Legacy board. Older saves continue on Legacy.
+Tabletop Edition starts on an 80-space board with 63 endorsements, the 25 original property sets and four airports. Every state is winner-take-all. California, Texas, Florida, New York, Illinois and Pennsylvania need the governor and two city mayors; whoever holds every endorsement in a state gets all of its electoral votes. Custom setup lets you disable the gold Campaign Die or play the original 80-space Legacy board. Older saves continue on Legacy.
 
 A political strategy board game by **Zachary Cortez**. Serve this directory over HTTP or use the standalone HTML build for solo and pass-and-play games.
 

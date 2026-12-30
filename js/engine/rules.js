@@ -102,14 +102,14 @@ export function chooseRoute(state, player, fork, routeId) {
 export function stepPlayer(state, player) {
   if(player.turnAt?.corner===player.position){
     player.direction=player.turnAt.dir;
-    player.position=(player.position+player.turnAt.offset+64)%64;
+    player.position=(player.position+player.turnAt.offset+BOARD_TILES.length)%BOARD_TILES.length;
     delete player.turnAt;
   }
   player.position = nextTile(player, player.position);
   if (player.firstLap && player.position === player.homeIndex) finishFirstLap(state, player);
   if(player.direction){
     player.trailSteps=(player.trailSteps||0)+1
-    if(player.position===CORNER_INDICES.fec&&(!player.laps||player.trailSteps>=32)){
+    if(player.position===CORNER_INDICES.fec&&(!player.laps||player.trailSteps>=BOARD_TILES.length/2)){
       player.trailSteps=0;awardLap(state,player)
     }
   }else if (player.position === CORNER_INDICES.fec) awardLap(state, player);
@@ -532,7 +532,7 @@ export function resolveLanding(state, player) {
         fee,
       };
     }
-    if(tile.corner==='fec'&&state.options.tabletop)return {kind:'info',title:'Campaign Headquarters',text:'Check your income on the Wire. Build on any complete coalition or manage your team.'}
+    if(tile.corner==='fec'&&state.options.tabletop)return {kind:'info',title:'Campaign Headquarters',text:'Check your income on the Wire. Build on any complete property set or manage your team.'}
     if (tile.corner === "fec") {
       return { kind: "info", title: "FEC Quarter", text: "You're at headquarters! You may also build on any property set you own." };
     }

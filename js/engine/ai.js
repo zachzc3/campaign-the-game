@@ -269,6 +269,10 @@ export function aiEvaluateTrade(state, toPlayer, giveProps, receiveProps, cashDe
     if (!isReceiving && prop.state === toPlayer.homeState) {
       v *= 2.2;
     }
+    // A lone office in a split state the seller is behind in pays no votes, so it is easier to part with
+    if (!isReceiving && stateOwner === "mixed" && officesHeld(state, toPlayer.id, prop.state) < officesHeld(state, buyer.id, prop.state)) {
+      v *= 0.85;
+    }
     if (!isReceiving && state.options?.aiDifficulty !== "casual" && buyer.id !== toPlayer.id) {
       if (previewStateControl(state, pid, buyer.id) === buyer.id) v *= 1.25;
     }
@@ -285,6 +289,11 @@ export function aiEvaluateTrade(state, toPlayer, giveProps, receiveProps, cashDe
   // A repeat trading partner gets up to a 6% discount.
   const trust = Math.min(3, toPlayer.tradePartners?.[buyer.id] || 0);
   return incoming >= outgoing * (1 - 0.02 * trust) * prof.tradeAccept * (1 + 0.1 * getGrudge(toPlayer, buyer.id));
+}
+
+// Offices a player holds in one state (big states have a governor and two mayors)
+function officesHeld(state, playerId, code) {
+  return PROPERTIES.filter((p) => p.state === code && state.ownership[p.id].ownerId === playerId).length;
 }
 
 // Pick a rival endorsement worth a dice-off, or null. Values EV gained plus EV taken from the leader.
@@ -340,16 +349,26 @@ export function aiFindProactiveTrade(state, aiPlayer) {
       previewStateControl(state, prop.id, aiPlayer.id) === aiPlayer.id;
     const setProps = getSetProperties(prop.setId);
     const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === aiPlayer.id).length;
-    return winsState || ownedInSet + 1 === setProps.length;
+    // Big states need every office: buy out a rival's lone office where this bot holds more
+    const consolidates = getStateControl(state, prop.state) === "mixed" &&
+      officesHeld(state, aiPlayer.id, prop.state) > officesHeld(state, ownerId, prop.state);
+    return winsState || consolidates || ownedInSet + 1 === setProps.length;
   });
 
   if (!missingTargets.length) return null;
-  const targetProp = missingTargets[Math.floor(random() * missingTargets.length)];
+  // Finishing a state comes first, then buying out a rival's lone office in a split state
+  const rank = (prop) => previewStateControl(state, prop.id, aiPlayer.id) === aiPlayer.id ? (getStateControl(state, prop.state) === "mixed" ? 0 : 2)
+    : getStateControl(state, prop.state) === "mixed" ? 1 : 2;
+  const best = Math.min(...missingTargets.map(rank));
+  const pool = missingTargets.filter((prop) => rank(prop) === best);
+  const targetProp = pool[Math.floor(random() * pool.length)];
   const targetOwnerId = state.ownership[targetProp.id].ownerId;
   const partner = partners.find((p) => p.id === targetOwnerId);
 
-  // Offer +15% over face value, or a big premium when the owner would be giving up the state
-  const premium = getStateControl(state, targetProp.state) === partner.id ? 1.9 : 1.15;
+  // Offer +15% over face value, more when the office completes a state, and a big premium when the owner would be giving up the state
+  const control = getStateControl(state, targetProp.state);
+  const completes = control !== aiPlayer.id && previewStateControl(state, targetProp.id, aiPlayer.id) === aiPlayer.id;
+  const premium = control === partner.id ? 1.9 : completes ? 1.6 : control === "mixed" ? 1.3 : 1.15;
   const cashOffer = Math.min(Math.round(targetProp.cost * premium), Math.max(0, aiPlayer.cash - 100));
   if (cashOffer >= targetProp.cost * 0.85 && cashOffer <= 1000) {
     return {

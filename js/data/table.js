@@ -7,37 +7,26 @@ import {STATES} from './states.js'
 // Only swap boards at match boundaries. An unmarked v4 save is always Legacy.
 const legacy={tiles:[...BOARD_TILES],props:[...PROPERTIES],sets:{...PROPERTY_SETS},corners:{...CORNER_INDICES},
  regions:Object.fromEntries(Object.entries(REGIONS).map(([id,r])=>[id,r.states]))}
-export const groups=[
- ['Northern New England','ME NH VT','#19724e'],['Southern New England','MA CT RI','#895585'],
- ['Mid-Atlantic','NY NJ PA','#305da5'],['Chesapeake','DE MD DC','#168195'],
- ['Appalachia','VA WV KY TN','#8b4733'],['Atlantic South','NC SC GA FL','#db8234'],
- ['Deep South','AL MS LA','#944358'],['Gulf Interior','AR TX','#24877b'],
- ['Southern Plains','OK KS NE','#a4591d'],['Heartland','MO IA','#437842'],
- ['Industrial Midwest','IL IN OH','#5357a7'],['Great Lakes','MI WI MN','#3089b9'],
- ['Northern Plains','ND SD MT','#765138'],['Mountain West','WY ID CO UT','#82498c'],
- ['Desert Southwest','NM AZ NV','#cb4a36'],['Pacific Coast','CA OR WA','#15697b'],
- ['Noncontiguous','AK HI','#4464b6']
-]
+// Board size. Four sides of SIDE spaces, each starting with a corner.
+export const SIDE=20, SIZE=SIDE*4
+// Zach's original design: big states need the governor and two mayors, and the
+// 25 property sets from his rules. Governors are listed by state code, mayors by id.
 const routes={
- northeast:'ME NH VT news MA RI CT JFK NY NJ PA special DE MD DC',
- south:'VA WV KY TN NC SC ATL GA FL october AL MS LA AR TX',
- midwest:'OK KS NE MO IA IL ORD IN OH leak MI WI MN SD ND',
- west:'MT WY ID CO UT news NM AZ NV LAX CA OR WA AK HI'
+ northeast:'ME NH VT news MA RI CT JFK NY nyc_mayor buffalo_mayor NJ DE PA philadelphia_mayor pittsburgh_mayor special MD DC',
+ south:'VA WV NC SC ATL GA TN special FL miami_mayor orlando_mayor october AL MS LA AR TX houston_mayor dallas_mayor',
+ midwest:'OK KS NE MO IA IL chicago_mayor springfield_mayor ORD IN KY OH MI leak WI MN october SD ND',
+ west:'MT WY ID news CO UT NV leak NM AZ LAX CA la_mayor sf_mayor special OR WA AK HI'
 }
+const cityLabels={nyc_mayor:'NYC',buffalo_mayor:'BUF',philadelphia_mayor:'PHL',pittsburgh_mayor:'PIT',miami_mayor:'MIA',orlando_mayor:'ORL',
+ houston_mayor:'HOU',dallas_mayor:'DAL',chicago_mayor:'CHI',springfield_mayor:'SPI',la_mayor:'L.A.',sf_mayor:'S.F.'}
 const extras={JFK:['airport','New York'],ATL:['airport','Atlanta'],ORD:['airport','Chicago'],LAX:['airport','Los Angeles'],news:['news','Breaking News'],special:['special','Political Influence'],october:['october','October Surprise'],leak:['leak','Scandal']}
 const corners=[['donor','National Donor Gala'],['fec','Campaign Headquarters'],['jail','Congressional Investigation'],['audit','National Convention']]
 const replace=(obj,data)=>{for(const key of Object.keys(obj))delete obj[key];Object.assign(obj,data)}
 export function selectBoard(table){
  const props=[],sets={},tiles=[],regions={},indices={}
  if(table){
-   groups.forEach(([name,codes,color],i)=>{
-     const id='coalition'+i
-     sets[id]={id,name,color,textColor:'#fff'}
-     for(const code of codes.split(' ')){
-       const source=legacy.props.find(p=>p.state===code)
-       props.push({...source,cost:tablePrice(source.cost,STATES[code].ev),setId:id,name:STATES[code].name+' endorsement',shortName:code})
-     }
-   })
+   Object.assign(sets,legacy.sets)
+   props.push(...legacy.props)
    Object.entries(routes).forEach(([id,line],i)=>{
      const [corner,fullName]=corners[i]
      indices[corner]=tiles.length
@@ -48,12 +37,13 @@ export function selectBoard(table){
          const [type,label]=extras[code]
          tiles.push({type,label,fullName:type==='airport'?label+' airport':label})
        }else{
-         regions[id].push(code)
-         const p=props.find(x=>x.state===code)
-         tiles.push({type:'property',propertyId:p.id,label:code,fullName:p.name})
+         const p=cityLabels[code]?props.find(x=>x.id===code):props.find(x=>x.state===code&&x.role!=='mayor')||props.find(x=>x.state===code)
+         if(!regions[id].includes(p.state))regions[id].push(p.state)
+         tiles.push({type:'property',propertyId:p.id,label:cityLabels[code]||p.state,fullName:p.name})
        }
      }
    })
+   if(tiles.length!==SIZE||props.some(p=>!tiles.some(t=>t.propertyId===p.id)))throw new Error('Tabletop board is incomplete')
  }
  const live=table?{props,tiles,sets,regions,corners:indices}:legacy
  PROPERTIES.splice(0,PROPERTIES.length,...live.props)
@@ -67,19 +57,14 @@ export function selectBoard(table){
  }
  for(const st of Object.values(STATES))st.propsRequired=getStateProperties(st.code).length
 }
-// Every state is winner-take-all: whoever wins a state gets all of its electoral votes.
+// Every state is winner-take-all: whoever holds every endorsement in a state gets all of its electoral votes.
 export function ladder(code){
  return [STATES[code].ev]
 }
 export function votes(s,code){
  return STATES[code].ev
 }
-// Big states used to be bought in influence steps. They now cost about what a
-// fully built state cost before, paid once, so a 55-vote California is no bargain.
-export function tablePrice(cost,ev){
- const steps=ev<=12?0:ev<=18?1:3
- return Math.round(cost*(1+.55*steps)/5)*5
-}
+
 export const faces=['Fundraiser','Momentum','Charter','Protection','News','Power']
 export const costOfFlight=p=>[100,75,50,0][p.transport||0]
-export const wrap=i=>(i+64)%64
+export const wrap=i=>(i+SIZE)%SIZE

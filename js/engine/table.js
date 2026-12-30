@@ -1,4 +1,4 @@
-import {faces,ladder,votes,wrap,costOfFlight} from '../data/table.js'
+import {faces,ladder,votes,wrap,costOfFlight,SIDE} from '../data/table.js'
 import {BOARD_TILES} from '../data/board.js'
 import {PROPERTY_MAP,PROPERTIES} from '../data/properties.js'
 import {STATES} from '../data/states.js'
@@ -91,7 +91,7 @@ export function botMove(s,p,n){
    const value=i=>targetValue(s,p,tileAfter(p,i))
    n=choices.sort((a,b)=>value(b)-value(a))[0]
  }
- if(p.position%16===0){
+ if(p.position%SIDE===0){
    const ways=[1,-1]
    p.direction=ways.sort((a,b)=>targetValue(s,p,wrap(p.position+b*n))-targetValue(s,p,wrap(p.position+a*n)))[0]
  }
