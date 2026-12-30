@@ -31,7 +31,7 @@ export function tableBoard(s,dice,actions){
    const [icon,name]=corners[tile.corner]||decks[tile.type]||['✈',tile.label]
    const pawns=s.players.filter(a=>a.position===i)
    return `<button type="button" class="tile square5 ${tile.type} ${tile.corner||''} ${i===p.position?'active-pos':''}" style="grid-area:${y}/${x};--stripe:${set?.color||'#c49e53'};--paper:${owner?.colorLight||'#fff7df'};--ink:${owner?.color||'#1a2940'}" data-tile-index="${i}" ${set?`data-tile-set="${set.id}"`:''} title="${e(tile.fullName)}${set?' · '+set.name+' · '+formatMoney(prop.cost):''}${owner?' · '+e(owner.name):''}">
-    ${prop?`<i></i><span>${getLandmark(prop)}</span><b>${e(tile.label)}</b><small>${STATES[prop.state].propsRequired>1?'1/'+STATES[prop.state].propsRequired+' · ':''}${STATES[prop.state].ev} EV</small>${slot.mortgaged?'<em>M</em>':slot.hasHQ||slot.centers?'<em>★</em>':''}`:`<span>${icon}</span><b>${name}</b>`}
+    ${prop?`<i></i><span>${getLandmark(prop)}</span><b>${e(tile.label)}</b><small>${STATES[prop.state].ev} EV</small>${slot.mortgaged?'<em>M</em>':slot.hasHQ||slot.centers?'<em>★</em>':''}`:`<span>${icon}</span><b>${name}</b>`}
     ${pawns.length?`<div class="pawns5">${pawns.map(a=>`<span data-pawn="${a.id}" class="token" style="background:${a.color}">${piece(a)}</span>`).join('')}</div>`:''}</button>`
  }).join('')
  return `<div class="board-wrap wood5"><div class="surface5">${ring}
