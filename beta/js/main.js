@@ -1706,7 +1706,7 @@ function announceDropout(onDone) {
   d.shown = true;
   persist();
   const player = getPlayerById(gameState, d.playerId);
-  const names = d.remaining.map(escapeHtml);
+  const names = d.remaining.map((n) => (n === "You" ? "you" : escapeHtml(n)));
   const field = names.length === 2 ? `It's a two-way race to ${gameState.targetEV} between ${names[0]} and ${names[1]}.` : `${names.length} campaigns are left.`;
   const reopen = `${d.released} endorsement${d.released === 1 ? "" : "s"} ${d.released === 1 ? "is" : "are"} open again`;
   const cash = d.share ? `, and each remaining campaign gets ${formatMoney(d.share)} from the donors` : "";

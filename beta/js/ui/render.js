@@ -887,7 +887,7 @@ export function renderGameShell(state, uiState = {}) {
       const mate = getMate(p);
       const stopsLeft = p.firstLap ? stopsUntilHome(p) : 0;
       return `
-        <div class="player-card ${isCur ? "active" : ""}" style="--p-color:${p.color}">
+        <div class="player-card ${isCur ? "active" : ""} ${p.out ? "out" : ""}" style="--p-color:${p.color}">
           <div class="pc-top">
             <div>
               <div class="pc-name">${p.brand?.face?`<span class="mini4">${portrait(p,{id:p.brand.face})}</span> ${escapeHtml(p.brand.pin)}`:pieces[p.piece ?? p.index]?.[0] || p.careerIcon} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>

@@ -3162,3 +3162,7 @@ button:disabled {
  .dock5 .turn-actions button{padding:7px 6px}
 }
 @media(prefers-reduced-motion:reduce){.draw5{animation:none}}
+
+/* Super Tuesday: a campaign that dropped out */
+.player-card.out{opacity:.6}
+.player-card.out .pc-stats,.player-card.out .pc-badges{display:none}
