@@ -1,10 +1,10 @@
 import {BOARD_TILES} from '../data/board.js'
 import {PROPERTY_MAP,PROPERTY_SETS} from '../data/properties.js'
 import {STATES} from '../data/states.js'
-import {faces,ladder,votes,costOfFlight,wrap} from '../data/table.js'
+import {faces,ladder,votes,costOfFlight,wrap,SIDE} from '../data/table.js'
 import {getLandmark} from '../data/landmarks.js'
 import {getCurrentPlayer,formatMoney,addLog} from '../engine/state.js'
-import {upgrades,invest,airfields} from '../engine/table.js'
+import {upgrades,invest,airfields,sideAfter,openOnSide,SIDE_NAMES} from '../engine/table.js'
 import {renderUSMapSVG} from './usmap.js'
 import {piece} from './studio.js'
 import {escapeHtml as e} from './render.js'
@@ -22,8 +22,8 @@ export function hand(p){
 export function tableBoard(s,dice,actions){
  const p=getCurrentPlayer(s)
  const ring=BOARD_TILES.map((tile,i)=>{
-   const side=Math.floor(i/16),n=i%16
-   const x=[1+n,17,17-n,1][side],y=[1,1+n,17,17-n][side]
+   const side=Math.floor(i/SIDE),n=i%SIDE
+   const x=[1+n,SIDE+1,SIDE+1-n,1][side],y=[1,1+n,SIDE+1,SIDE+1-n][side]
    const prop=PROPERTY_MAP[tile.propertyId]
    const slot=s.ownership[tile.propertyId]
    const owner=s.players.find(a=>a.id===slot?.ownerId)
@@ -31,7 +31,7 @@ export function tableBoard(s,dice,actions){
    const [icon,name]=corners[tile.corner]||decks[tile.type]||['✈',tile.label]
    const pawns=s.players.filter(a=>a.position===i)
    return `<button type="button" class="tile square5 ${tile.type} ${tile.corner||''} ${i===p.position?'active-pos':''}" style="grid-area:${y}/${x};--stripe:${set?.color||'#c49e53'};--paper:${owner?.colorLight||'#fff7df'};--ink:${owner?.color||'#1a2940'}" data-tile-index="${i}" ${set?`data-tile-set="${set.id}"`:''} title="${e(tile.fullName)}${set?' · '+set.name+' · '+formatMoney(prop.cost):''}${owner?' · '+e(owner.name):''}">
-    ${prop?`<i></i><span>${getLandmark(prop)}</span><b>${prop.state}</b><small>${owner?votes(s,prop.state)+'/':''}${STATES[prop.state].ev} EV</small>${slot.mortgaged?'<em>M</em>':slot.hasHQ||slot.centers?'<em>★</em>':''}`:`<span>${icon}</span><b>${name}</b>`}
+    ${prop?`<i></i><span>${getLandmark(prop)}</span><b>${e(tile.label)}</b><small>${STATES[prop.state].ev} EV</small>${slot.mortgaged?'<em>M</em>':slot.hasHQ||slot.centers?'<em>★</em>':''}`:`<span>${icon}</span><b>${name}</b>`}
     ${pawns.length?`<div class="pawns5">${pawns.map(a=>`<span data-pawn="${a.id}" class="token" style="background:${a.color}">${piece(a)}</span>`).join('')}</div>`:''}</button>`
  }).join('')
  return `<div class="board-wrap wood5"><div class="surface5">${ring}
@@ -40,14 +40,14 @@ export function tableBoard(s,dice,actions){
  <div class="map5"><strong>WEST</strong><div class="map-container">${renderUSMapSVG(s,true)}<div id="hover-lens" class="hover-lens"></div></div><strong>SOUTH</strong></div>
  <div class="pack5">${Object.entries(decks).map(([k,[icon,name]])=>`<button class="${k}" data-deck5="${k}"><b>${icon}</b> ${name}</button>`).join('')}</div>
  <div class="turn5"><div><b style="color:${p.color}">${e(p.name)}</b> · ${formatMoney(p.cash)} · ${p.approval} approval<div class="hand5">${hand(p)}</div></div>${dice}${actions}</div>
- <div class="ticker5">${e(s.goldText||'Roll two dice to move. The gold die adds a campaign event.')}</div>
+ <div class="ticker5">${e(s.goldText||'Roll three dice to move. The gold die adds a campaign event.')}</div>
  <footer>★ &nbsp; MIDWEST &nbsp; ★</footer>
  </section></div></div>`
 }
 export function investPanel(s,show,refresh){
  const p=getCurrentPlayer(s)
  const items=upgrades(s,p)
- show({title:'State influence · '+formatMoney(p.cash),body:`<p>One investment per turn. Small states pay in full immediately. Complete a coalition for 20% off influence and buildings, 25% higher charges and +1 defense.</p>${items.length?'':'<p>All your active endorsements are at full strength. Acquire a state worth more than 12 votes to expand.</p>'}`,
+ show({title:'State influence · '+formatMoney(p.cash),body:`<p>One investment per turn. Small states pay in full immediately. Complete a property set for 20% off buildings, 25% higher charges and +1 defense.</p>${items.length?'':'<p>All your active endorsements are at full strength. Acquire a state worth more than 12 votes to expand.</p>'}`,
  buttons:items.map(({prop,from,to,cost})=>({label:prop.state+' · '+from+' → '+to+' EV · '+formatMoney(cost),disabled:p.cash<cost||p.invested===s.turnCount,onClick:()=>{invest(s,p,prop.id);refresh()}}))})
 }
 export function bindTable(s,ui,show,refresh){
@@ -71,7 +71,7 @@ export function bindTable(s,ui,show,refresh){
 }
 export function junction(s,p,steps,show,go){
  const d=p.direction
- const distance=wrap(-p.position*d)%16
+ const distance=wrap(-p.position*d)%SIDE
  if(!steps||distance>=steps)return go(steps)
  const corner=wrap(p.position+distance*d)
  const left=steps-distance
@@ -79,6 +79,8 @@ export function junction(s,p,steps,show,go){
  const choices=[]
  function route(label,dir,offset=0,cost=0){
    const dest=wrap(corner+offset+dir*left)
+   const side=sideAfter(corner,dir,offset)
+   label=label+' '+SIDE_NAMES[side]+' · '+openOnSide(s,side)+' open'
    choices.push({label:label+' → '+BOARD_TILES[dest].label+(cost?' · $'+cost+'M':''),disabled:p.cash<cost,onClick:()=>{
      p.cash-=cost
      p.turnAt={corner,dir,offset}
@@ -86,11 +88,11 @@ export function junction(s,p,steps,show,go){
      go(steps)
    }})
  }
- route('Clockwise',1)
- route('Counterclockwise',-1)
- route('Regional shortcut',d,16*d)
- if(s.options.format!=='grassroots')route('Cross-country flight',d,32,price)
- show({title:BOARD_TILES[corner].fullName,body:`<p>${left} stops remain after the corner. A shortcut skips one side. A flight skips two. Skipped spaces award no bonuses.</p>`,dismissible:false,buttons:choices})
+ route('Keep going through the',d)
+ route('Turn back to the',-d)
+ route('Cut across to the',d,SIDE*d)
+ if(s.options.format!=='grassroots')route('Fly to the',d,SIDE*2,price)
+ show({title:'Choose your route · '+BOARD_TILES[corner].fullName,body:`<p>${left} stops remain after the corner. Pick the region you want to campaign in next. Cutting across skips one region and flying skips two. Skipped spaces award no bonuses.</p>`,dismissible:false,buttons:choices})
 }
 export function stop(s,p,l,show,done){
  const pick=(label,apply,disabled=false)=>({label,disabled,onClick:()=>{apply();addLog(s,p.name+' • '+label);done()}})
@@ -104,6 +106,6 @@ export function stop(s,p,l,show,done){
  }else return false
  return true
 }
-export const rulebook=`<h3>Tabletop · 64 stops</h3><p>Move with the two white dice. Only they count for doubles. The gold Campaign Die gives $50M, +2 approval, a free ±3 charter, protection from a harmful news card, scandal or charge, a news draw, or an immediate career power.</p>
-<p>Choose a direction at each corner. Pass Campaign HQ for income, with at least 32 walking steps between repeat paydays. Choose an airport flight for $100M, $75M, $50M or free depending on your vehicle. No paid flights in Grassroots.</p>
-<p>Each state has one endorsement. States worth 13–18 votes have two influence levels. Larger ones have four. Use State influence once per turn. Coalition members get cheaper investments, higher charges and stronger defense. Three doubles or a penalty card sends you to investigation. Pay the fee, use a pardon or roll doubles to leave.</p>`
+export const rulebook=`<h3>Tabletop · 80 stops</h3><p>Move with two white dice and the blue travel die. Only the white dice count for doubles. The gold Campaign Die gives $50M, +2 approval, a free ±3 charter, protection from a harmful news card, scandal or charge, a news draw, or an immediate career power.</p>
+<p>Choose your route at each corner: keep going, turn back to the last region, cut across to skip a region, or fly. Pass Campaign HQ for income, with at least 40 walking steps between repeat paydays. Choose an airport flight for $100M, $75M, $50M or free depending on your vehicle. No paid flights in Grassroots.</p>
+<p>Every state is winner-take-all. Most states have one endorsement, the governor. California, Texas, Florida, New York, Illinois and Pennsylvania also have two city mayors. Hold two of the three offices and you win all of that state’s votes. If three candidates each hold one, the governor wins it. Complete a property set for cheaper buildings, higher charges and stronger defense. Three doubles or a penalty card sends you to investigation. Pay the fee, use a pardon or roll doubles to leave.</p>`

@@ -13,7 +13,7 @@ export function getRouteOptions(player, fork) {
 }
 
 export function nextTile(player, index) {
-  if(player.direction)return (index+player.direction+64)%64;
+  if(player.direction)return (index+player.direction+BOARD_TILES.length)%BOARD_TILES.length;
   const fork = FORK_AT[index];
   if (fork) {
     const options = getRouteOptions(player, fork);

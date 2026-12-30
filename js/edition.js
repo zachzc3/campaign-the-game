@@ -30,9 +30,9 @@ export function cover(saved){
     <small>50 STATES &amp; D.C. &nbsp; ★ &nbsp; 538 ELECTORAL VOTES</small></aside></main>`
 }
 export const lessons=[
- ['On the trail','Roll two dice to move. The gold die adds a bonus or news. At corners choose your direction, take a shortcut or fly.','Roll 7 →'],
+ ['On the trail','Roll two white dice and the blue travel die to move. The gold die adds a bonus or news. At each corner choose your route: keep going, turn back, cut across or fly.','Roll 7 →'],
  ['Win a state','You land in Maryland. Its only endorsement costs $110M and wins all 10 votes in 2016.','Buy Maryland →'],
- ['Build a coalition','You have 10 EV. Florida adds 8 votes on purchase. Invest to reach 15, 22 and finally 29 votes.','Inspect a rival stop →'],
+ ['Big states','Florida has three endorsements: the governor and the mayors of Miami and Orlando. Hold two of them and all 29 votes are yours. Every state is winner-take-all.','Inspect a rival stop →'],
  ['Pay a charge','Landing on a rival’s office costs cash. A Protest can cancel the charge. Complete a color set to build centers and raise charges.','Reach a debate →'],
  ['Face the voters','Bid campaign funds in debates to boost approval. The whole country is open from turn one. Aim for 270 or lead on Election Day.','Start guided campaign →']
 ]

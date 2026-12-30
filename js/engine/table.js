@@ -1,4 +1,4 @@
-import {faces,ladder,votes,wrap,costOfFlight} from '../data/table.js'
+import {faces,ladder,votes,wrap,costOfFlight,SIDE} from '../data/table.js'
 import {BOARD_TILES} from '../data/board.js'
 import {PROPERTY_MAP,PROPERTIES} from '../data/properties.js'
 import {STATES} from '../data/states.js'
@@ -85,15 +85,34 @@ export function targetValue(s,p,i){
  if(slot.ownerId)return slot.ownerId===p.id?0:-5
  return votes(s,PROPERTY_MAP[tile.propertyId].state)
 }
+export const SIDE_NAMES=['Northeast','South','Midwest','West']
+// The region a route enters after a corner
+export function sideAfter(corner,dir,offset=0){
+ return Math.floor(wrap(corner+offset+dir)/SIDE)
+}
+export function openOnSide(s,side){
+ return BOARD_TILES.slice(side*SIDE,side*SIDE+SIDE).filter(t=>t.type==='property'&&!s.ownership[t.propertyId].ownerId).length
+}
+// Bots pick a route at corners like a person would: toward open states they can use
+function pickRoute(s,p,n){
+ const d=p.direction||1
+ const distance=wrap(-p.position*d)%SIDE
+ if(distance>=n)return
+ const corner=wrap(p.position+distance*d),left=n-distance
+ const options=[[d,0],[-d,0],[d,SIDE*d]]
+ const score=([dir,offset])=>{
+   const dest=wrap(corner+offset+dir*left)
+   return targetValue(s,p,dest)+openOnSide(s,sideAfter(corner,dir,offset))*1.5+(dir===d&&!offset?2:0)
+ }
+ const [dir,offset]=options.sort((a,b)=>score(b)-score(a))[0]
+ if(dir!==d||offset)p.turnAt={corner,dir,offset}
+}
 export function botMove(s,p,n){
  if(s.goldFace==='Charter'){
    const choices=Array.from({length:7},(_,i)=>n+i-3).filter(i=>i>0)
    const value=i=>targetValue(s,p,tileAfter(p,i))
    n=choices.sort((a,b)=>value(b)-value(a))[0]
  }
- if(p.position%16===0){
-   const ways=[1,-1]
-   p.direction=ways.sort((a,b)=>targetValue(s,p,wrap(p.position+b*n))-targetValue(s,p,wrap(p.position+a*n)))[0]
- }
+ pickRoute(s,p,n)
  return n
 }

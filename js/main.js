@@ -59,6 +59,7 @@ import {
   placeMilitaryBase,
   resolveLanding,
   rollDice,
+  rollMove,
   sellMilitaryBase,
   sellStructure,
   sendToJail,
@@ -196,9 +197,9 @@ function quick(guided){
 function lesson(i){
   const [title,text,label]=lessons[i];
   if(i===2){
-    const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Maryland (10 EV) and buy Florida’s first level (8 EV). What is your new vote total?</p>${retry?'<p>Only the first 8 of 29 votes count immediately. Try again.</p>':''}`,buttons:[
-      {label:'18 EV',cls:'btn-primary',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,onClick:()=>lesson(3)}]})},
-      {label:'39 EV',onClick:()=>quiz(true)}]});
+    const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Maryland (10 EV) and buy the Florida Governor. Miami and Orlando are still open. What is your new vote total?</p>${retry?'<p>Florida’s 29 votes go to whoever holds two of its three offices, and you hold one. Try again.</p>':''}`,buttons:[
+      {label:'39 EV',onClick:()=>quiz(true)},
+      {label:'10 EV',cls:'btn-primary',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,onClick:()=>lesson(3)}]})}]});
     return quiz();
   }
   showModal({title:'Training · '+(i+1)+' / '+lessons.length,body:`<progress value="${i+1}" max="5"></progress><h2>${title}</h2><p>${text}</p>`,
@@ -301,8 +302,8 @@ function renderSetup() {
     const saved = loadGameState();
     if (saved) {
       gameState = saved;
-      selectBoard(saved.options.tabletop);
       edition(saved.options.year);
+      selectBoard(saved.options.tabletop);
       useStream(saved.options);
       lastQuipTurn = -9;
       renderGame();
@@ -1287,10 +1288,9 @@ function onHumanRoll() {
   if (player.isAI) return;
   const game = gameState;
 
-  const [d1, d2] = rollDice();
-  const sum = d1 + d2;
-  const isDoubles = d1 === d2;
-  gameState.lastDice = [d1, d2];
+  const { dice, sum, isDoubles } = rollMove(gameState);
+  const [d1, d2] = dice;
+  gameState.lastDice = dice;
   gameState.lastRollSum = sum;
   campaignDie(gameState,player);
   uiState.diceRolling = true;
@@ -1329,10 +1329,10 @@ function onHumanRoll() {
         renderGame();
         return;
       }
-      addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} DOUBLES (${d1}+${d2}=${sum})! Roll again after resolving.`);
+      addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} DOUBLES (${dice.join("+")}=${sum})! Roll again after resolving.`);
     } else {
       player.doublesStreak = 0;
-      addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} ${d1}+${d2}=${sum}.`);
+      addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} ${dice.join("+")}=${sum}.`);
     }
 
     chooseTravel(player, sum, steps => withRoute(player, steps, () => {
@@ -1957,10 +1957,9 @@ function runOneAIRoll(player) {
     }
   }
 
-  const [d1, d2] = rollDice();
-  const sum = d1 + d2;
-  const isDoubles = d1 === d2;
-  gameState.lastDice = [d1, d2];
+  const { dice, sum, isDoubles } = rollMove(gameState);
+  const [d1, d2] = dice;
+  gameState.lastDice = dice;
   gameState.lastRollSum = sum;
   campaignDie(gameState,player);
 
@@ -1986,10 +1985,10 @@ function runOneAIRoll(player) {
       sendToJail(gameState, player, "3 doubles in a row");
       return finishTurn();
     }
-    addLog(gameState, `🎲 ${player.name} rolls DOUBLES (${d1}+${d2}=${sum})!`);
+    addLog(gameState, `🎲 ${player.name} rolls DOUBLES (${dice.join("+")}=${sum})!`);
   } else {
     player.doublesStreak = 0;
-    addLog(gameState, `🎲 ${player.name} rolls ${d1}+${d2}=${sum}.`);
+    addLog(gameState, `🎲 ${player.name} rolls ${dice.join("+")}=${sum}.`);
   }
 
   const fork = forkAhead(player, sum);
@@ -2083,12 +2082,6 @@ function finishBotRoll(player, isDoubles, recap) {
     return openElectionNight();
   }
 
-  if(gameState.options.tabletop){
-    const pick=upgrades(gameState,player).find(x=>x.cost+120<player.cash);
-    if(pick&&invest(gameState,player,pick.prop.id)&&gameState.phase==='ended'){
-      persist();renderGame();return openElectionNight();
-    }
-  }
   aiDoPostMoveActions(gameState, player);
 
   // Trades and turn hand-off run after any contest result has been shown

@@ -396,11 +396,11 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
       <div class="hero">
         <span class="hero-badge">Custom Campaign</span>
         <h1>Campaign: The Game</h1>
-        <p>Court endorsements across all 50 states and Washington D.C. ${setupOptions.tabletop===false?"Collect 63 endorsements across 25 sets":"Build influence across 51 endorsements and 17 coalitions"}, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>—or lead the count on Election Day.</p>
+        <p>Court endorsements across all 50 states and Washington D.C. ${setupOptions.tabletop===false?"Collect 63 endorsements across 25 sets":"Win states across 63 endorsements and 14 property sets"}, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>—or lead the count on Election Day.</p>
       </div>
 
       <div class="setup-card">
-        <div class="boards5"><label>Board<select id="board5"><option value="table">Tabletop · 64 spaces</option><option value="legacy" ${setupOptions.tabletop===false?'selected':''}>Legacy · 80 spaces</option></select></label>
+        <div class="boards5"><label>Board<select id="board5"><option value="table">Tabletop · 80 spaces</option><option value="legacy" ${setupOptions.tabletop===false?'selected':''}>Legacy · 80 spaces</option></select></label>
         ${setupOptions.tabletop===false?'Original forked routes and 63 offices':`<label><input type="checkbox" id="gold5" ${setupOptions.gold===false?'':'checked'}> Gold Campaign Die</label><small>Nationwide from turn one · 4 airports · 17 coalitions</small>`}</div>
         ${setup(setupOptions)}
         <div class="edition"><button class="btn" id="homeMenu">← Menu</button>
@@ -840,7 +840,7 @@ export function renderGameShell(state, uiState = {}) {
     `;
   });
 
-  const [d1, d2] = state.lastDice;
+  const [d1, d2, d3] = state.lastDice;
   const diceStale = !current.isAI && !state.rolledThisTurn && !diceRolling && !uiState.moving && state.phase === "rolling";
 
   const makeTurnActions = (compact = false) => {
@@ -938,9 +938,10 @@ export function renderGameShell(state, uiState = {}) {
     : "";
 
   const diceBoxHTML = `
-    <div class="dice-box" title="${diceStale ? "Your turn — roll the dice" : `Last roll: ${d1} + ${d2}`}">
+    <div class="dice-box" title="${diceStale ? "Your turn — roll the dice" : `Last roll: ${d1} + ${d2}${d3 ? " + " + d3 : ""}`}">
       <div class="die ${diceRolling ? "rolling" : ""} ${diceStale ? "stale" : ""}">${diceStale ? "?" : d1}</div>
       <div class="die ${diceRolling ? "rolling" : ""} ${diceStale ? "stale" : ""}">${diceStale ? "?" : d2}</div>
+      ${d3 || (state.options.tabletop && state.options.travelDie !== false) ? `<div class="die travel5 ${diceRolling ? "rolling" : ""} ${diceStale ? "stale" : ""}" title="Travel die">${diceStale || !d3 ? "?" : d3}</div>` : ""}
       ${gold(state,diceRolling)}
     </div>`;
 
@@ -981,7 +982,7 @@ export function renderGameShell(state, uiState = {}) {
 
     <main class="game-layout ${state.options.tabletop?"layout5":""}" data-mobile-tab="${mobileTab}">
       <section class="mobile-map-view">
-        ${state.options.tabletop?`<div class="ticker5">${escapeHtml(state.goldText||'Choose Board for the full tabletop.')}</div><div class="hand5">${hand(current)}</div><button class="btn btn-primary" data-invest5>State influence</button>`:hintHTML}
+        ${state.options.tabletop?`<div class="ticker5">${escapeHtml(state.goldText||'Choose Board for the full tabletop.')}</div><div class="hand5">${hand(current)}</div>`:hintHTML}
         <div class="mobile-map-card">
           ${renderUSMapSVG(state, true)}
         </div>
@@ -1035,7 +1036,7 @@ export function renderGameShell(state, uiState = {}) {
 
       <aside class="sidebar">
         <div class="panel panel-actions">
-          ${state.options.tabletop?`<div class="seat5" style="--stripe:${current.color}"><b>${escapeHtml(current.name)} · ${formatMoney(current.cash)}</b> · ${current.approval} approval<div class="hand5">${hand(current)}</div><button class="btn btn-primary" data-invest5>State influence</button> <button class="btn btn-navy" data-zoom5>Zoom</button></div>`:'<h3>Campaign Actions</h3>'}
+          ${state.options.tabletop?`<div class="seat5" style="--stripe:${current.color}"><b>${escapeHtml(current.name)} · ${formatMoney(current.cash)}</b> · ${current.approval} approval<div class="hand5">${hand(current)}</div><button class="btn btn-navy" data-zoom5>Zoom</button></div>`:'<h3>Campaign Actions</h3>'}
           ${!current.isAI && !current.inJail && !state.rolledThisTurn && !uiState.moving && !diceRolling && state.phase === "rolling" && state.options.format!=='grassroots' ? `<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel">${current.transport?"✈ Plan flight · free":"Roll with travel options · ±1 for $50M"}</button>` : ""}
           <div class="quick-actions" style="margin-bottom:6px">
             <button class="btn btn-sm btn-navy" id="path-win" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" ? "disabled" : ""}>Path to ${state.targetEV}</button>
@@ -1196,7 +1197,7 @@ export function renderDeedCard(state, propertyId) {
         <div class="deed-row"><span>Campaign HQ</span><strong>${formatMoney(prop.rents[5])}</strong></div>
         <div class="deed-footer-meta">
           <div class="deed-meta-line">
-            <span>${state.options.tabletop?"Influence · "+ladder(prop.state).join(" → ")+" EV":`🗺️ <strong>${st.ev} EV</strong> (${st.propsRequired === 1 ? "1 tile wins state" : `${st.propsRequired} tiles in ${st.name}`})`}</span>
+            <span>${state.options.tabletop?"🗺️ <strong>"+st.ev+" EV</strong> · "+(st.propsRequired>1?"most offices wins all":"winner takes all"):`🗺️ <strong>${st.ev} EV</strong> (${st.propsRequired === 1 ? "1 tile wins state" : `${st.propsRequired} tiles in ${st.name}`})`}</span>
             <span>Center ${formatMoney(prop.centerCost)} • HQ ${formatMoney(prop.hqCost)}</span>
           </div>
           <div class="deed-meta-line" style="color:var(--muted);font-size:11.5px">
@@ -1244,7 +1245,7 @@ export function renderStateInspector(state, stateCode) {
     <p style="margin-top:0;font-size:13.5px">
       <strong>${st.name}</strong> carries <strong>${st.ev} Electoral Votes</strong> and
       ${
-        state.options.tabletop ? "has influence levels of "+ladder(st.code).join(" → ")+" EV." : st.propsRequired > 1 && state.options.swingStates
+        state.options.tabletop ? (st.propsRequired>1 ? "has <strong>"+st.propsRequired+" endorsements</strong>, the governor and two mayors. Whoever holds the most gets all "+st.ev+" EV, and the governor breaks a three-way split." : "is winner-take-all: whoever holds its endorsement gets all "+st.ev+" EV.") : st.propsRequired > 1 && state.options.swingStates
           ? `has <strong>${st.propsRequired} endorsements</strong>. Once all are claimed, whoever holds the most wins it, and the governor breaks ties.`
           : `requires <strong>${st.propsRequired} endorsement${st.propsRequired > 1 ? "s" : ""}</strong> to capture.`
       }
