@@ -75,6 +75,7 @@ import { CONVENTION_ROUND, chooseMate, closeConvention } from "./engine/conventi
 import { NEWS_EVERY, NEWS_FIRST_ROUND, NEWS_LENGTH, getHeadline } from "./engine/news.js";
 import { newsEffect } from "./engine/modifiers.js";
 import { aiDebateBid, holdDebate } from "./engine/debate.js";
+import { fastForward } from "./debugff.js"; /*debugff*/
 import { aiChooseGoal, chooseGoal, dealGoals, getGoal, swapGoal } from "./engine/goals.js";
 import { getLine, getPersonality } from "./engine/personality.js";
 import { cast, pieces, powers, usePower, forecast, pathToWin } from "./engine/campaign.js";
@@ -307,6 +308,7 @@ function renderSetup() {
       selectBoard(saved.options.tabletop);
       useStream(saved.options);
       lastQuipTurn = -9;
+      if (fastForward(gameState)) persist(); /*debugff*/
       renderGame();
       showToast("Campaign resumed!");
       if (gameState.phase === "pregame") meetRivals(processPregameQueue);
