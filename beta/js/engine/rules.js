@@ -50,6 +50,14 @@ export function rollDice() {
   return [d1, d2];
 }
 
+// A movement roll. Tabletop adds a third, blue travel die for the 80-space board.
+// Only the two white dice count for doubles, so extra turns stay as rare as before.
+export function rollMove(state) {
+  const dice = rollDice();
+  if (state.options?.tabletop && state.options.travelDie !== false) dice.push(1 + Math.floor(random() * 6));
+  return { dice, sum: dice.reduce((a, b) => a + b, 0), isDoubles: dice[0] === dice[1] };
+}
+
 export function payToPot(state, player, amount, reason = "") {
   const actual = Math.max(0, Math.min(amount, player.cash));
   player.cash -= actual;

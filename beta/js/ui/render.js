@@ -396,7 +396,7 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
       <div class="hero">
         <span class="hero-badge">Custom Campaign</span>
         <h1>Campaign: The Game</h1>
-        <p>Court endorsements across all 50 states and Washington D.C. ${setupOptions.tabletop===false?"Collect 63 endorsements across 25 sets":"Win states across 63 endorsements and 25 property sets"}, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>—or lead the count on Election Day.</p>
+        <p>Court endorsements across all 50 states and Washington D.C. ${setupOptions.tabletop===false?"Collect 63 endorsements across 25 sets":"Win states across 63 endorsements and 14 property sets"}, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>—or lead the count on Election Day.</p>
       </div>
 
       <div class="setup-card">
@@ -840,7 +840,7 @@ export function renderGameShell(state, uiState = {}) {
     `;
   });
 
-  const [d1, d2] = state.lastDice;
+  const [d1, d2, d3] = state.lastDice;
   const diceStale = !current.isAI && !state.rolledThisTurn && !diceRolling && !uiState.moving && state.phase === "rolling";
 
   const makeTurnActions = (compact = false) => {
@@ -938,9 +938,10 @@ export function renderGameShell(state, uiState = {}) {
     : "";
 
   const diceBoxHTML = `
-    <div class="dice-box" title="${diceStale ? "Your turn — roll the dice" : `Last roll: ${d1} + ${d2}`}">
+    <div class="dice-box" title="${diceStale ? "Your turn — roll the dice" : `Last roll: ${d1} + ${d2}${d3 ? " + " + d3 : ""}`}">
       <div class="die ${diceRolling ? "rolling" : ""} ${diceStale ? "stale" : ""}">${diceStale ? "?" : d1}</div>
       <div class="die ${diceRolling ? "rolling" : ""} ${diceStale ? "stale" : ""}">${diceStale ? "?" : d2}</div>
+      ${d3 || (state.options.tabletop && state.options.travelDie !== false) ? `<div class="die travel5 ${diceRolling ? "rolling" : ""} ${diceStale ? "stale" : ""}" title="Travel die">${diceStale || !d3 ? "?" : d3}</div>` : ""}
       ${gold(state,diceRolling)}
     </div>`;
 
