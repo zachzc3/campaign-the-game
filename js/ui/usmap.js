@@ -34,7 +34,7 @@ export function renderUSMapSVG(state, interactive = true) {
       stroke = "#0f172a";
       strokeWidth = 1.3;
       labelFill = "#ffffff";
-      statusLabel = `${state.options?.tabletop?votes(state,code)+" EV secured by":"Won by"} ${p.name}`;
+      statusLabel = `All ${st.ev} EV won by ${p.name}`;
     } else if (ownedCount > 0) {
       // Build a sharp horizontal split-color linearGradient showing exact share of endorsements!
       const gradId = `sg_${code}`;

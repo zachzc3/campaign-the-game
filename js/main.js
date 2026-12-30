@@ -196,9 +196,9 @@ function quick(guided){
 function lesson(i){
   const [title,text,label]=lessons[i];
   if(i===2){
-    const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Maryland (10 EV) and buy Florida’s first level (8 EV). What is your new vote total?</p>${retry?'<p>Only the first 8 of 29 votes count immediately. Try again.</p>':''}`,buttons:[
-      {label:'18 EV',cls:'btn-primary',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,onClick:()=>lesson(3)}]})},
-      {label:'39 EV',onClick:()=>quiz(true)}]});
+    const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Maryland (10 EV) and buy Florida (29 EV). What is your new vote total?</p>${retry?'<p>Every state is winner-take-all, so all 29 of Florida’s votes count right away. Try again.</p>':''}`,buttons:[
+      {label:'18 EV',onClick:()=>quiz(true)},
+      {label:'39 EV',cls:'btn-primary',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,onClick:()=>lesson(3)}]})}]});
     return quiz();
   }
   showModal({title:'Training · '+(i+1)+' / '+lessons.length,body:`<progress value="${i+1}" max="5"></progress><h2>${title}</h2><p>${text}</p>`,
@@ -301,8 +301,8 @@ function renderSetup() {
     const saved = loadGameState();
     if (saved) {
       gameState = saved;
-      selectBoard(saved.options.tabletop);
       edition(saved.options.year);
+      selectBoard(saved.options.tabletop);
       useStream(saved.options);
       lastQuipTurn = -9;
       renderGame();
@@ -2083,12 +2083,6 @@ function finishBotRoll(player, isDoubles, recap) {
     return openElectionNight();
   }
 
-  if(gameState.options.tabletop){
-    const pick=upgrades(gameState,player).find(x=>x.cost+120<player.cash);
-    if(pick&&invest(gameState,player,pick.prop.id)&&gameState.phase==='ended'){
-      persist();renderGame();return openElectionNight();
-    }
-  }
   aiDoPostMoveActions(gameState, player);
 
   // Trades and turn hand-off run after any contest result has been shown

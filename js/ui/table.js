@@ -31,7 +31,7 @@ export function tableBoard(s,dice,actions){
    const [icon,name]=corners[tile.corner]||decks[tile.type]||['✈',tile.label]
    const pawns=s.players.filter(a=>a.position===i)
    return `<button type="button" class="tile square5 ${tile.type} ${tile.corner||''} ${i===p.position?'active-pos':''}" style="grid-area:${y}/${x};--stripe:${set?.color||'#c49e53'};--paper:${owner?.colorLight||'#fff7df'};--ink:${owner?.color||'#1a2940'}" data-tile-index="${i}" ${set?`data-tile-set="${set.id}"`:''} title="${e(tile.fullName)}${set?' · '+set.name+' · '+formatMoney(prop.cost):''}${owner?' · '+e(owner.name):''}">
-    ${prop?`<i></i><span>${getLandmark(prop)}</span><b>${prop.state}</b><small>${owner?votes(s,prop.state)+'/':''}${STATES[prop.state].ev} EV</small>${slot.mortgaged?'<em>M</em>':slot.hasHQ||slot.centers?'<em>★</em>':''}`:`<span>${icon}</span><b>${name}</b>`}
+    ${prop?`<i></i><span>${getLandmark(prop)}</span><b>${prop.state}</b><small>${STATES[prop.state].ev} EV</small>${slot.mortgaged?'<em>M</em>':slot.hasHQ||slot.centers?'<em>★</em>':''}`:`<span>${icon}</span><b>${name}</b>`}
     ${pawns.length?`<div class="pawns5">${pawns.map(a=>`<span data-pawn="${a.id}" class="token" style="background:${a.color}">${piece(a)}</span>`).join('')}</div>`:''}</button>`
  }).join('')
  return `<div class="board-wrap wood5"><div class="surface5">${ring}
@@ -106,4 +106,4 @@ export function stop(s,p,l,show,done){
 }
 export const rulebook=`<h3>Tabletop · 64 stops</h3><p>Move with the two white dice. Only they count for doubles. The gold Campaign Die gives $50M, +2 approval, a free ±3 charter, protection from a harmful news card, scandal or charge, a news draw, or an immediate career power.</p>
 <p>Choose a direction at each corner. Pass Campaign HQ for income, with at least 32 walking steps between repeat paydays. Choose an airport flight for $100M, $75M, $50M or free depending on your vehicle. No paid flights in Grassroots.</p>
-<p>Each state has one endorsement. States worth 13–18 votes have two influence levels. Larger ones have four. Use State influence once per turn. Coalition members get cheaper investments, higher charges and stronger defense. Three doubles or a penalty card sends you to investigation. Pay the fee, use a pardon or roll doubles to leave.</p>`
+<p>Each state has one endorsement, and every state is winner-take-all: hold it and you get all of its electoral votes, from Wyoming’s 3 to California’s 55. Bigger states cost more. Complete a coalition for cheaper buildings, higher charges and stronger defense. Three doubles or a penalty card sends you to investigation. Pay the fee, use a pardon or roll doubles to leave.</p>`

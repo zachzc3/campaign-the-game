@@ -35,7 +35,7 @@ export function selectBoard(table){
      sets[id]={id,name,color,textColor:'#fff'}
      for(const code of codes.split(' ')){
        const source=legacy.props.find(p=>p.state===code)
-       props.push({...source,setId:id,name:STATES[code].name+' endorsement',shortName:code})
+       props.push({...source,cost:tablePrice(source.cost,STATES[code].ev),setId:id,name:STATES[code].name+' endorsement',shortName:code})
      }
    })
    Object.entries(routes).forEach(([id,line],i)=>{
@@ -67,18 +67,18 @@ export function selectBoard(table){
  }
  for(const st of Object.values(STATES))st.propsRequired=getStateProperties(st.code).length
 }
+// Every state is winner-take-all: whoever wins a state gets all of its electoral votes.
 export function ladder(code){
- const n=STATES[code].ev
- if(n<=12)return [n]
- if(n<=18)return [Math.ceil(n/2),n]
- if(n===55)return [15,30,45,55]
- return [1,2,3,4].map(x=>Math.ceil(n*x/4))
+ return [STATES[code].ev]
 }
 export function votes(s,code){
- if(!s.options.tabletop)return STATES[code].ev
- const levels=ladder(code)
- const slot=s.ownership[getStateProperties(code)[0].id]
- return levels[Math.min(levels.length-1,slot.influence||0)]
+ return STATES[code].ev
+}
+// Big states used to be bought in influence steps. They now cost about what a
+// fully built state cost before, paid once, so a 55-vote California is no bargain.
+export function tablePrice(cost,ev){
+ const steps=ev<=12?0:ev<=18?1:3
+ return Math.round(cost*(1+.55*steps)/5)*5
 }
 export const faces=['Fundraiser','Momentum','Charter','Protection','News','Power']
 export const costOfFlight=p=>[100,75,50,0][p.transport||0]

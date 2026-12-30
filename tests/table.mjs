@@ -29,15 +29,14 @@ edition()
 const p=s.players[0]
 s.phase='rolling'
 const ca=getStateProperties('CA')[0].id
-assert.equal(buyProperty(s,p.id,ca).gainedEV,15)
-for(const value of [30,45,55]){
- s.turnCount++
- assert.ok(invest(s,p,ca))
- assert.equal(calculatePlayerEV(s,p.id).ev,value)
- assert.equal(invest(s,p,ca),false)
- assert.equal(planElectionNight({...s,winnerId:p.id}).calls[0].ev,value)
- assert.equal(Math.round(forecastRace(s).rows.reduce((n,r)=>n+r.projected,0)),538)
-}
+// Winner-take-all: one purchase wins every California vote, priced like a fully built state
+assert.equal(PROPERTIES.find(x=>x.id===ca).cost,635)
+assert.equal(buyProperty(s,p.id,ca).gainedEV,55)
+assert.equal(calculatePlayerEV(s,p.id).ev,55)
+s.turnCount++
+assert.equal(invest(s,p,ca),false)
+assert.equal(planElectionNight({...s,winnerId:p.id}).calls[0].ev,55)
+assert.equal(Math.round(forecastRace(s).rows.reduce((n,r)=>n+r.projected,0)),538)
 const rent=getPropertyRent(s,ca)
 for(const k of ['OR','WA'])s.ownership[getStateProperties(k)[0].id].ownerId=p.id
 assert.equal(getPropertyRent(s,ca),Math.round(1.25*rent))
