@@ -3145,6 +3145,8 @@ button:disabled {
 .die.gold5{background:linear-gradient(140deg,#fff5b7,#efb627 60%,#b07b11);border-color:#855516;box-shadow:0 3px #845211,inset 0 1px white;color:#573006}
 .die.rolling:nth-child(2){animation-direction:reverse}
 .die.rolling.gold5{animation-duration:.45s}
+.die.travel5{background:linear-gradient(140deg,#e3efff,#7fa8e6 60%,#3f69b0);border-color:#2a4a85;box-shadow:0 3px #27457c,inset 0 1px white;color:#0f2446}
+.die.rolling.travel5{animation-duration:.38s}
 .wood5.zoomed5 .surface5{width:130%;min-width:900px}
 @media(min-width:1061px){
  .layout5.game-layout{max-width:calc(clamp(660px,100vh - 110px,950px) + 382px);grid-template-columns:minmax(0,1fr) 338px;padding-bottom:20px}

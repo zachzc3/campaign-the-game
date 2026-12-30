@@ -14,7 +14,9 @@ import {edition} from '../js/edition.js'
 const seats=[{careerId:'senator'},{careerId:'governor'}]
 const s=createGameState(seats,{tabletop:true,homeStart:false})
 assert.equal(PROPERTIES.length,63)
-assert.equal(Object.keys(PROPERTY_SETS).length,25)
+assert.equal(Object.keys(PROPERTY_SETS).length,14)
+const setEV=Object.fromEntries(Object.values(PROPERTY_SETS).map(x=>[x.name,new Set(PROPERTIES.filter(q=>q.setId===x.id).map(q=>q.state))]).map(([n,c])=>[n,[...c].reduce((a,k)=>a+STATES[k].ev,0)]))
+assert.deepEqual(setEV,{'Northeast Set':33,'New York Set':43,'Pennsylvania Set':36,'Carolina Set':37,'Florida Set':45,'Deep South Set':29,'Texas Set':51,'Midwest Set':42,'Great Lakes Set':36,'Illinois Set':41,'North Set':27,'Southwest Set':37,'California Set':55,'Northwest Set':26})
 assert.equal(BOARD_TILES.length,80)
 assert.equal(new Set(BOARD_TILES.filter(t=>t.propertyId).map(t=>t.propertyId)).size,63)
 for(let i=0;i<80;i+=20)assert.equal(BOARD_TILES[i].type,'corner')
@@ -56,7 +58,7 @@ assert.equal(Math.round(forecastRace(s).rows.reduce((n,r)=>n+r.projected,0)),538
 const ak=getStateProperties('AK')[0].id
 s.ownership[ak].ownerId=p.id
 const rent=getPropertyRent(s,ak)
-s.ownership[getStateProperties('HI')[0].id].ownerId=p.id
+for(const k of ['HI','OR','WA'])s.ownership[getStateProperties(k)[0].id].ownerId=p.id
 assert.equal(getPropertyRent(s,ak),Math.round(1.25*rent))
 for(const dir of [1,-1])for(let i=0;i<80;i++){
  p.position=i;p.direction=dir

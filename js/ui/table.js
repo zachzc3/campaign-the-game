@@ -4,7 +4,7 @@ import {STATES} from '../data/states.js'
 import {faces,ladder,votes,costOfFlight,wrap,SIDE} from '../data/table.js'
 import {getLandmark} from '../data/landmarks.js'
 import {getCurrentPlayer,formatMoney,addLog} from '../engine/state.js'
-import {upgrades,invest,airfields} from '../engine/table.js'
+import {upgrades,invest,airfields,sideAfter,openOnSide,SIDE_NAMES} from '../engine/table.js'
 import {renderUSMapSVG} from './usmap.js'
 import {piece} from './studio.js'
 import {escapeHtml as e} from './render.js'
@@ -79,6 +79,8 @@ export function junction(s,p,steps,show,go){
  const choices=[]
  function route(label,dir,offset=0,cost=0){
    const dest=wrap(corner+offset+dir*left)
+   const side=sideAfter(corner,dir,offset)
+   label=label+' '+SIDE_NAMES[side]+' · '+openOnSide(s,side)+' open'
    choices.push({label:label+' → '+BOARD_TILES[dest].label+(cost?' · $'+cost+'M':''),disabled:p.cash<cost,onClick:()=>{
      p.cash-=cost
      p.turnAt={corner,dir,offset}
@@ -86,11 +88,11 @@ export function junction(s,p,steps,show,go){
      go(steps)
    }})
  }
- route('Clockwise',1)
- route('Counterclockwise',-1)
- route('Regional shortcut',d,SIDE*d)
- if(s.options.format!=='grassroots')route('Cross-country flight',d,SIDE*2,price)
- show({title:BOARD_TILES[corner].fullName,body:`<p>${left} stops remain after the corner. A shortcut skips one side. A flight skips two. Skipped spaces award no bonuses.</p>`,dismissible:false,buttons:choices})
+ route('Keep going through the',d)
+ route('Turn back to the',-d)
+ route('Cut across to the',d,SIDE*d)
+ if(s.options.format!=='grassroots')route('Fly to the',d,SIDE*2,price)
+ show({title:'Choose your route · '+BOARD_TILES[corner].fullName,body:`<p>${left} stops remain after the corner. Pick the region you want to campaign in next. Cutting across skips one region and flying skips two. Skipped spaces award no bonuses.</p>`,dismissible:false,buttons:choices})
 }
 export function stop(s,p,l,show,done){
  const pick=(label,apply,disabled=false)=>({label,disabled,onClick:()=>{apply();addLog(s,p.name+' • '+label);done()}})
@@ -104,6 +106,6 @@ export function stop(s,p,l,show,done){
  }else return false
  return true
 }
-export const rulebook=`<h3>Tabletop · 80 stops</h3><p>Move with the two white dice. Only they count for doubles. The gold Campaign Die gives $50M, +2 approval, a free ±3 charter, protection from a harmful news card, scandal or charge, a news draw, or an immediate career power.</p>
-<p>Choose a direction at each corner. Pass Campaign HQ for income, with at least 40 walking steps between repeat paydays. Choose an airport flight for $100M, $75M, $50M or free depending on your vehicle. No paid flights in Grassroots.</p>
+export const rulebook=`<h3>Tabletop · 80 stops</h3><p>Move with two white dice and the blue travel die. Only the white dice count for doubles. The gold Campaign Die gives $50M, +2 approval, a free ±3 charter, protection from a harmful news card, scandal or charge, a news draw, or an immediate career power.</p>
+<p>Choose your route at each corner: keep going, turn back to the last region, cut across to skip a region, or fly. Pass Campaign HQ for income, with at least 40 walking steps between repeat paydays. Choose an airport flight for $100M, $75M, $50M or free depending on your vehicle. No paid flights in Grassroots.</p>
 <p>Every state is winner-take-all. Most states have one endorsement, the governor. California, Texas, Florida, New York, Illinois and Pennsylvania also have two city mayors. Hold two of the three offices and you win all of that state’s votes. If three candidates each hold one, the governor wins it. Complete a property set for cheaper buildings, higher charges and stronger defense. Three doubles or a penalty card sends you to investigation. Pay the fee, use a pardon or roll doubles to leave.</p>`

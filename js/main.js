@@ -59,6 +59,7 @@ import {
   placeMilitaryBase,
   resolveLanding,
   rollDice,
+  rollMove,
   sellMilitaryBase,
   sellStructure,
   sendToJail,
@@ -1287,10 +1288,8 @@ function onHumanRoll() {
   if (player.isAI) return;
   const game = gameState;
 
-  const [d1, d2] = rollDice();
-  const sum = d1 + d2;
-  const isDoubles = d1 === d2;
-  gameState.lastDice = [d1, d2];
+  const { dice, sum, isDoubles } = rollMove(gameState);
+  gameState.lastDice = dice;
   gameState.lastRollSum = sum;
   campaignDie(gameState,player);
   uiState.diceRolling = true;
@@ -1957,10 +1956,8 @@ function runOneAIRoll(player) {
     }
   }
 
-  const [d1, d2] = rollDice();
-  const sum = d1 + d2;
-  const isDoubles = d1 === d2;
-  gameState.lastDice = [d1, d2];
+  const { dice, sum, isDoubles } = rollMove(gameState);
+  gameState.lastDice = dice;
   gameState.lastRollSum = sum;
   campaignDie(gameState,player);
 
