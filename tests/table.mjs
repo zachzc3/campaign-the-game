@@ -31,17 +31,23 @@ edition()
 const p=s.players[0]
 s.phase='rolling'
 const ca=getStateProperties('CA')[0].id
-// Winner-take-all: California needs the governor and both mayors, then pays all 55 votes
+// Winner-take-all with most offices: two of California's three offices win all 55 votes
 const cal=getStateProperties('CA').map(x=>x.id)
 assert.equal(cal.length,3)
 assert.equal(buyProperty(s,p.id,cal[0]).gainedEV||0,0)
 assert.equal(calculatePlayerEV(s,p.id).ev,0)
-const rival=s.players[1]
+const rival=s.players[1],third=s.players[2]||{id:'p_third'}
 buyProperty(s,rival.id,cal[1])
 assert.equal(calculatePlayerEV(s,rival.id).ev,0)
-s.ownership[cal[1]].ownerId=null
-buyProperty(s,p.id,cal[1])
-assert.equal(buyProperty(s,p.id,cal[2]).gainedEV,55)
+// One office each: the governor (cal[0]) breaks the tie once all three are held
+s.ownership[cal[2]].ownerId=third.id
+assert.equal(calculatePlayerEV(s,p.id).ev,55)
+s.ownership[cal[2]].ownerId=null
+assert.equal(buyProperty(s,rival.id,cal[2]).gainedEV,55)
+assert.equal(calculatePlayerEV(s,rival.id).ev,55)
+assert.equal(calculatePlayerEV(s,p.id).ev,0)
+s.ownership[cal[1]].ownerId=p.id
+s.ownership[cal[2]].ownerId=p.id
 assert.equal(calculatePlayerEV(s,p.id).ev,55)
 s.turnCount++
 assert.equal(invest(s,p,ca),false)
