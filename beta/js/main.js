@@ -196,7 +196,7 @@ function quick(guided){
 function lesson(i){
   const [title,text,label]=lessons[i];
   if(i===2){
-    const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Maryland (10 EV) and buy the Florida Governor. Miami and Orlando are still open. What is your new vote total?</p>${retry?'<p>Florida’s 29 votes only count once you hold the governor and both mayors. Try again.</p>':''}`,buttons:[
+    const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Maryland (10 EV) and buy the Florida Governor. Miami and Orlando are still open. What is your new vote total?</p>${retry?'<p>Florida’s 29 votes go to whoever holds two of its three offices, and you hold one. Try again.</p>':''}`,buttons:[
       {label:'39 EV',onClick:()=>quiz(true)},
       {label:'10 EV',cls:'btn-primary',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,onClick:()=>lesson(3)}]})}]});
     return quiz();

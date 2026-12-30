@@ -81,7 +81,7 @@ export function formatMoney(millions) {
 export function createGameState(playerConfigs, rawOptions = {}) {
   const options = { ...DEFAULT_OPTIONS, ...rawOptions };
   selectBoard(options.tabletop);
-  if(options.tabletop){options.swingStates=false;options.openNation=true}
+  if(options.tabletop){options.swingStates=true;options.openNation=true}
   if (options.mode === "blitz") {
     options.targetEV = rawOptions.targetEV || BLITZ_TARGET;
     if (rawOptions.startingPropsPerPlayer === undefined) {
@@ -342,6 +342,16 @@ export function getStateControlDetail(state, stateCode) {
   if (owners.size === 1) {
     const [only] = owners;
     return { ownerId: only, byTiebreaker: false }; // playerId or null
+  }
+  // Tabletop: in the governor-and-two-mayors states, holding a majority of the offices wins at once
+  if (state.options?.tabletop && props.length > 1) {
+    const held = {};
+    for (const p of props) {
+      const oid = state.ownership[p.id].ownerId;
+      if (oid) held[oid] = (held[oid] || 0) + 1;
+    }
+    const leader = Object.keys(held).find((id) => held[id] * 2 > props.length);
+    if (leader) return { ownerId: leader, byTiebreaker: false };
   }
   if (state.options?.swingStates && !owners.has(null)) {
     // Swing state: most endorsements wins, and holding the governor breaks ties

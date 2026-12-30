@@ -1196,7 +1196,7 @@ export function renderDeedCard(state, propertyId) {
         <div class="deed-row"><span>Campaign HQ</span><strong>${formatMoney(prop.rents[5])}</strong></div>
         <div class="deed-footer-meta">
           <div class="deed-meta-line">
-            <span>${state.options.tabletop?"🗺️ <strong>"+st.ev+" EV</strong> · "+(st.propsRequired>1?"hold all "+st.propsRequired+" to win":"winner takes all"):`🗺️ <strong>${st.ev} EV</strong> (${st.propsRequired === 1 ? "1 tile wins state" : `${st.propsRequired} tiles in ${st.name}`})`}</span>
+            <span>${state.options.tabletop?"🗺️ <strong>"+st.ev+" EV</strong> · "+(st.propsRequired>1?"most offices wins all":"winner takes all"):`🗺️ <strong>${st.ev} EV</strong> (${st.propsRequired === 1 ? "1 tile wins state" : `${st.propsRequired} tiles in ${st.name}`})`}</span>
             <span>Center ${formatMoney(prop.centerCost)} • HQ ${formatMoney(prop.hqCost)}</span>
           </div>
           <div class="deed-meta-line" style="color:var(--muted);font-size:11.5px">
@@ -1244,7 +1244,7 @@ export function renderStateInspector(state, stateCode) {
     <p style="margin-top:0;font-size:13.5px">
       <strong>${st.name}</strong> carries <strong>${st.ev} Electoral Votes</strong> and
       ${
-        state.options.tabletop ? (st.propsRequired>1 ? "needs all <strong>"+st.propsRequired+" endorsements</strong>, the governor and both mayors. Hold every one and all "+st.ev+" EV are yours." : "is winner-take-all: whoever holds its endorsement gets all "+st.ev+" EV.") : st.propsRequired > 1 && state.options.swingStates
+        state.options.tabletop ? (st.propsRequired>1 ? "has <strong>"+st.propsRequired+" endorsements</strong>, the governor and two mayors. Whoever holds the most gets all "+st.ev+" EV, and the governor breaks a three-way split." : "is winner-take-all: whoever holds its endorsement gets all "+st.ev+" EV.") : st.propsRequired > 1 && state.options.swingStates
           ? `has <strong>${st.propsRequired} endorsements</strong>. Once all are claimed, whoever holds the most wins it, and the governor breaks ties.`
           : `requires <strong>${st.propsRequired} endorsement${st.propsRequired > 1 ? "s" : ""}</strong> to capture.`
       }

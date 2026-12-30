@@ -57,7 +57,7 @@ export function selectBoard(table){
  }
  for(const st of Object.values(STATES))st.propsRequired=getStateProperties(st.code).length
 }
-// Every state is winner-take-all: whoever holds every endorsement in a state gets all of its electoral votes.
+// Every state is winner-take-all: whoever controls a state gets all of its electoral votes.
 export function ladder(code){
  return [STATES[code].ev]
 }
