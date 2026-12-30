@@ -485,8 +485,12 @@ export function getBuildCost(state, playerId, propertyId, isHQ = false) {
   return Math.round(cost * mateEffect(player, "build", 1) * (player.team?.includes("field") ? 0.8 : 1));
 }
 
-export function getNetworkingIncome(player) {
-  return NETWORKING_INCOME[Math.min(3, Math.max(0, player.networking))] || NETWORKING_INCOME[0];
+// The long Tabletop board pays double so campaigns can keep buying through the late game
+export function paydayMultiplier(state) {
+  return state?.options?.tabletop && state.options.doublePaydays !== false ? 2 : 1;
+}
+export function getNetworkingIncome(player, state) {
+  return (NETWORKING_INCOME[Math.min(3, Math.max(0, player.networking))] || NETWORKING_INCOME[0]) * paydayMultiplier(state);
 }
 
 // Standings order: most EV, then highest approval, then most cash
@@ -586,7 +590,7 @@ export function getNewsIncome(state, playerId) {
 }
 
 export function getLapIncome(state, player) {
-  return getNetworkingIncome(player) + getRegionIncome(state, player.id) + getNewsIncome(state, player.id) + mateEffect(player, "lap", 0);
+  return getNetworkingIncome(player, state) + getRegionIncome(state, player.id) + getNewsIncome(state, player.id) + mateEffect(player, "lap", 0);
 }
 
 export function saveGameState(state) {

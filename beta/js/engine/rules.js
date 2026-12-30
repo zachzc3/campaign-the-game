@@ -1,6 +1,7 @@
 import {tableLanding} from './table.js'
 import {votes} from '../data/table.js'
 import {payroll} from './advanced.js'
+import {superTuesday} from './dropout.js'
 import {random} from "../random.js";
 // Core game rules and mutations (pure state transitions)
 
@@ -336,7 +337,7 @@ export function upgradeNetworking(state, playerId) {
   player.networking += 1;
   addLog(
     state,
-    `📈 ${player.name} ${verb(player, "upgrades", "upgrade")} Networking to Level ${player.networking} (${formatMoney(getNetworkingIncome(player))}/lap) for ${formatMoney(cost)}!`,
+    `📈 ${player.name} ${verb(player, "upgrades", "upgrade")} Networking to Level ${player.networking} (${formatMoney(getNetworkingIncome(player, state))}/lap) for ${formatMoney(cost)}!`,
     "upgrade"
   );
   return { ok: true };
@@ -637,6 +638,7 @@ export function advanceTurn(state) {
     state.round += 1;
     payroll(state);
     if(state.phase==="ended")return;
+    superTuesday(state);
     if (state.round === 4 && state.options.mode === "blitz") {
       for (const p of state.players) p.firstLap = false;
       addLog(state, "Blitz • Nationwide campaigning is open!", "state_win");
@@ -664,6 +666,7 @@ export function advanceTurn(state) {
   if (state.aiTradeCooldown > 0) state.aiTradeCooldown -= 1;
 
   const nextPlayer = getCurrentPlayer(state);
+  if (nextPlayer.out) return advanceTurn(state);
   if (nextPlayer.skipTurns > 0) {
     nextPlayer.skipTurns -= 1;
     addLog(state, `⏭️ ${nextPlayer.name} ${verb(nextPlayer, "loses", "lose")} this turn due to a prior penalty.`, "jail");
