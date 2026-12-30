@@ -40,7 +40,7 @@ export function tableBoard(s,dice,actions){
  <div class="map5"><strong>WEST</strong><div class="map-container">${renderUSMapSVG(s,true)}<div id="hover-lens" class="hover-lens"></div></div><strong>SOUTH</strong></div>
  <div class="pack5">${Object.entries(decks).map(([k,[icon,name]])=>`<button class="${k}" data-deck5="${k}"><b>${icon}</b> ${name}</button>`).join('')}</div>
  <div class="turn5"><div><b style="color:${p.color}">${e(p.name)}</b> · ${formatMoney(p.cash)} · ${p.approval} approval<div class="hand5">${hand(p)}</div></div>${dice}${actions}</div>
- <div class="ticker5">${e(s.goldText||'Roll two dice to move. The gold die adds a campaign event.')}</div>
+ <div class="ticker5">${e(s.goldText||'Roll three dice to move. The gold die adds a campaign event.')}</div>
  <footer>★ &nbsp; MIDWEST &nbsp; ★</footer>
  </section></div></div>`
 }
