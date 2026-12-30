@@ -33,6 +33,7 @@ export function runElectionNight(state, root, onDone) {
         <div class="en-map">${renderUSMapSVG(blank, false)}</div>
         <div class="en-cards">
           ${state.players
+            .filter((p) => !p.out)
             .map(
               (p) => `
             <div class="en-card" data-en-player="${p.id}" style="--p-color:${p.color}">
@@ -70,6 +71,7 @@ export function runElectionNight(state, root, onDone) {
     const best = Math.max(...Object.values(totals));
     for (const p of state.players) {
       const card = stage.querySelector(`[data-en-player="${p.id}"]`);
+      if (!card) continue;
       card.querySelector(".en-ev strong").textContent = totals[p.id];
       card.querySelector(".en-bar span").style.width = `${Math.min(100, (totals[p.id] / state.targetEV) * 100)}%`;
       card.classList.toggle("leading", best > 0 && totals[p.id] === best);
