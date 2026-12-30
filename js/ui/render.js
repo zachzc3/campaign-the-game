@@ -59,6 +59,7 @@ import {
   getMaxDebateBid,
   roundsToDebate,
 } from "../engine/debate.js";
+import { nextDropoutRound } from "../engine/dropout.js";
 import {
   CONTEST_APPROVAL_COST,
   canContest,
@@ -725,6 +726,8 @@ export function renderGameShell(state, uiState = {}) {
   const current = getCurrentPlayer(state);
   const lapIncome = getLapIncome(state, current);
   const debateIn = roundsToDebate(state);
+  const dropAt = nextDropoutRound(state);
+  const dropIn = dropAt !== null && state.players.filter((p) => !p.out).length > 2 ? dropAt - state.round : null;
   const conventionIn = roundsToConvention(state);
   const sidebarTab = uiState.sidebarTab || "rivals";
   const mobileTab = uiState.mobileTab || "map";
@@ -884,18 +887,18 @@ export function renderGameShell(state, uiState = {}) {
       const mate = getMate(p);
       const stopsLeft = p.firstLap ? stopsUntilHome(p) : 0;
       return `
-        <div class="player-card ${isCur ? "active" : ""}" style="--p-color:${p.color}">
+        <div class="player-card ${isCur ? "active" : ""} ${p.out ? "out" : ""}" style="--p-color:${p.color}">
           <div class="pc-top">
             <div>
               <div class="pc-name">${p.brand?.face?`<span class="mini4">${portrait(p,{id:p.brand.face})}</span> ${escapeHtml(p.brand.pin)}`:pieces[p.piece ?? p.index]?.[0] || p.careerIcon} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>
-              ${p.brand?.slogan?`<small>${escapeHtml(p.brand.slogan)}</small>`:""}<div class="pc-career">${p.careerName} • ${statesWon.length} state${statesWon.length === 1 ? "" : "s"} won</div>
+              ${p.brand?.slogan?`<small>${escapeHtml(p.brand.slogan)}</small>`:""}<div class="pc-career">${p.out ? `Dropped out at Super Tuesday (round ${p.outRound})` : `${p.careerName} • ${statesWon.length} state${statesWon.length === 1 ? "" : "s"} won`}</div>
             </div>
             <div class="pc-ev">${ev} / ${state.targetEV}</div>
           </div>
           <div class="ev-bar"><span style="width:${pct}%"></span></div>
           <div class="pc-stats">
             <span title="Available campaign cash">💰 ${formatMoney(p.cash)}</span>
-            <span title="FEC Quarter payday income">📶 Net Lv.${p.networking} (${formatMoney(getNetworkingIncome(p))}/lap)</span>
+            <span title="FEC Quarter payday income">📶 Net Lv.${p.networking} (${formatMoney(getNetworkingIncome(p, state))}/lap)</span>
             <span title="Approval changes endorsement prices and contest rolls">📊 ${p.approval >= 0 ? "+" : ""}${p.approval} (${getApprovalTier(p.approval).name})</span>
             <span title="FEC Quarter paydays completed">💵 ${p.laps} Payday${p.laps === 1 ? "" : "s"}</span>
             <span title="Trade Permits remaining">🤝 ${p.tradePermits} Permit${p.tradePermits === 1 ? "" : "s"}</span>
@@ -959,6 +962,7 @@ export function renderGameShell(state, uiState = {}) {
           <span class="stat-chip">Round ${state.round}${state.options.electionRound ? ` of ${state.options.electionRound}` : ""}</span>
           ${state.phase !== "ended" && getRoundsLeft(state) <= 10 ? `<span class="stat-chip election">🗳️ ${getRoundsLeft(state) === 1 ? "Final round!" : `Election Day: ${getRoundsLeft(state)} rounds left`}</span>` : ""}
           ${debateIn !== null && state.phase !== "ended" ? `<span class="stat-chip">🎤 Debate in ${debateIn} round${debateIn === 1 ? "" : "s"}</span>` : ""}
+          ${dropIn !== null && dropIn > 0 && dropIn <= 10 && state.phase !== "ended" ? `<span class="stat-chip" title="Last place drops out at the start of round ${dropAt}">🗳️ Super Tuesday in ${dropIn} round${dropIn === 1 ? "" : "s"}</span>` : ""}
           ${conventionIn !== null && conventionIn <= 10 && state.phase !== "ended" ? `<span class="stat-chip">🎪 Convention in ${conventionIn} round${conventionIn === 1 ? "" : "s"}</span>` : ""}
           <span class="stat-chip pot">🎉 Donor Ball: ${formatMoney(state.donorBallPot)}</span>
         </div>

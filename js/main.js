@@ -31,6 +31,7 @@ import {
   drawStartingOffers,
   getApprovalTier,
   getNetworkingIncome,
+  paydayMultiplier,
   getPlayerById,
   getPlayerProperties,
   getPropertyRent,
@@ -851,7 +852,7 @@ function getTileHelp(tile) {
     if(tile.type==='corner')return rulebook;
   }
   if (tile.type === "corner") {
-    if (tile.corner === "fec") return `FEC Quarter. Collect Networking income (${formatMoney(NETWORKING_INCOME[0])} to ${formatMoney(NETWORKING_INCOME.at(-1))}). Build on any complete set.`;
+    if (tile.corner === "fec") return `FEC Quarter. Collect Networking income (${formatMoney(NETWORKING_INCOME[0] * paydayMultiplier(gameState))} to ${formatMoney(NETWORKING_INCOME.at(-1) * paydayMultiplier(gameState))}). Build on any complete set.`;
     if (tile.corner === "donor") return "Donor Ball! Collect the entire pot; banker refills it to $200M.";
     if (tile.corner === "jail") return "Fork: Midwest or Sun Belt. Federal Detention. Visiting? Build freely. Indicted? Pay $50M, use Pardon, or roll doubles.";
     if (tile.corner === "audit") return "Fork: Northeast or West. FEC Audit. Pay compliance fee to the Donor Ball pot (lower if approval is high).";
@@ -1184,7 +1185,7 @@ function settleAuction(propertyId, price, leaderId) {
 }
 
 function getHumanBidders(propertyId, excludeId = null) {
-  return gameState.players.filter((p) => !p.isAI && p.id !== excludeId && isOpenTo(gameState, p, propertyId));
+  return gameState.players.filter((p) => !p.isAI && !p.out && p.id !== excludeId && isOpenTo(gameState, p, propertyId));
 }
 
 function openAuctionModal(propertyId, onDone, { intro = "", passerId = null, excludePasser = false } = {}) {
@@ -1686,17 +1687,52 @@ function finishTurn() {
 
 // Finished goals come first, then any news, convention or debate that's due, then the next turn
 function startNextTurn() {
-  announceGoals(() => announceNews(() => openConvention(() => {
+  announceDropout(() => announceGoals(() => announceNews(() => openConvention(() => {
     if (!gameState.pendingDebate) return maybeRunAITurn();
     openDebate(() => {
       persist();
       renderGame();
       maybeRunAITurn();
     });
-  })));
+  }))));
 }
 
-const hasHuman = () => gameState.players.some((p) => !p.isAI);
+// Super Tuesday: tell everyone who dropped out, once
+function announceDropout(onDone) {
+  const d = gameState.dropout;
+  if (!d || d.shown) return onDone();
+  d.shown = true;
+  persist();
+  const player = getPlayerById(gameState, d.playerId);
+  const names = d.remaining.map((n) => (n === "You" ? "you" : escapeHtml(n)));
+  const field = names.length === 2 ? `It's a two-way race to ${gameState.targetEV} between ${names[0]} and ${names[1]}.` : `${names.length} campaigns are left.`;
+  const reopen = `${d.released} endorsement${d.released === 1 ? "" : "s"} ${d.released === 1 ? "is" : "are"} open again`;
+  const cash = d.share ? `, and each remaining campaign gets ${formatMoney(d.share)} from the donors` : "";
+  if (!player.isAI) {
+    return showModal({
+      title: "🗳️ Super Tuesday: Your Campaign Ends",
+      body: `<p>You were in last place with ${d.ev} EV, so you drop out here. ${reopen}${cash}.</p><p>${field}</p>`,
+      dismissible: false,
+      buttons: [
+        { label: "New Game", cls: "btn-ghost", onClick: () => menu() },
+        { label: "Watch the finish", cls: "btn-primary", onClick: onDone },
+      ],
+    });
+  }
+  if (!hasHuman()) {
+    showToast(`🗳️ Super Tuesday: ${player.name} drops out`);
+    return onDone();
+  }
+  playCard();
+  showModal({
+    title: "🗳️ Super Tuesday",
+    body: `<p>${escapeHtml(player.name)} drops out in last place with ${d.ev} EV. ${reopen}${cash}.</p><p>${field}</p>`,
+    dismissible: false,
+    buttons: [{ label: "Continue", cls: "btn-primary", onClick: onDone }],
+  });
+}
+
+const hasHuman = () => gameState.players.some((p) => !p.isAI && !p.out);
 
 // ==================== BREAKING NEWS ====================
 function showNews(item, title, onDone) {
@@ -1795,7 +1831,7 @@ function announceGoals(onDone) {
       buttons: [{ label: "Continue", cls: "btn-primary", onClick: () => announceGoals(onDone) }],
     });
   }
-  const waiting = gameState.players.find((p) => !p.isAI && !getGoal(p) && p.goalOffers?.length);
+  const waiting = gameState.players.find((p) => !p.isAI && !p.out && !getGoal(p) && p.goalOffers?.length);
   if (waiting) return passDevice(waiting, "🤫 A New Secret Goal", () => openGoalChoice(waiting, () => announceGoals(onDone)));
   persist();
   onDone();
@@ -1822,7 +1858,7 @@ function openGoalChoice(player, onDone) {
 
 // Before showing something private, hand the device over. Skipped when only one human is playing.
 function passDevice(player, title, onReady) {
-  if (gameState.players.filter((p) => !p.isAI).length === 1) return onReady();
+  if (gameState.players.filter((p) => !p.isAI && !p.out).length <= 1) return onReady();
   showModal({
     title,
     body: `<p style="font-size:15px;text-align:center">Pass the device to <strong>${escapeHtml(player.name)}</strong>. No peeking!</p>`,
@@ -1835,8 +1871,8 @@ function openDebate(onDone) {
   gameState.debatesHeld=(gameState.debatesHeld||0)+1;
   if(gameState.options.advanced){shutter();return debate(gameState,showModal,onDone);}
   const bids = {};
-  gameState.players.filter((p) => p.isAI).forEach((p) => { bids[p.id] = aiDebateBid(gameState, p); });
-  const humans = gameState.players.filter((p) => !p.isAI);
+  gameState.players.filter((p) => p.isAI && !p.out).forEach((p) => { bids[p.id] = aiDebateBid(gameState, p); });
+  const humans = gameState.players.filter((p) => !p.isAI && !p.out);
 
   const reveal = () => {
     const result = holdDebate(gameState, bids);
@@ -2263,8 +2299,8 @@ function openNetworkingConfirmModal() {
   if (!p || p.isAI || p.laps < 1 || p.networking >= 3) return;
   const cost = NETWORKING_UPGRADE_COST[p.networking];
   if (p.cash < cost) return;
-  const curIncome = getNetworkingIncome(p);
-  const nextIncome = NETWORKING_INCOME[p.networking + 1];
+  const curIncome = getNetworkingIncome(p, gameState);
+  const nextIncome = NETWORKING_INCOME[p.networking + 1] * paydayMultiplier(gameState);
   showModal({
     title: "📶 Upgrade Networking Level",
     body: `
@@ -2627,7 +2663,7 @@ function openRulesModal() {
           <li><strong>Property Sets (25)</strong> share a color band. Own the full set to build Campaign Centers (1–4) and a Campaign HQ while standing on that set <em>or</em> any corner square.</li>
         </ul>
         <p><strong>Auctions &amp; Mortgages:</strong> If anyone passes on an open endorsement and at least one rival is eligible to bid, it goes to auction (when enabled; candidates who voluntarily pass despite affording list price sit out that auction). Bots answer each bid, and if you stop bidding they settle it among themselves. Raise emergency cash by mortgaging unbuilt endorsements (50% value; unmortgage for 55%) or selling buildings (50% value).</p>
-        <p><strong>Networking (FEC Quarter Income):</strong> ${NETWORKING_INCOME.map((income, level) => `Lv.${level} = ${formatMoney(income)}`).join(", ")} per lap. Upgrade after your 1st lap ($250M / $500M / $1B).</p>
+        <p><strong>Networking (FEC Quarter Income):</strong> ${NETWORKING_INCOME.map((income, level) => `Lv.${level} = ${formatMoney(income * paydayMultiplier(gameState))}`).join(", ")} per lap. Upgrade after your 1st lap ($250M / $500M / $1B).</p>
         <p><strong>Region Bonus:</strong> Whoever holds the most Electoral Votes in a region (Northeast, South, Midwest or West) collects an extra ${formatMoney(REGION_BONUS)} each time they pass FEC Quarter. A tie pays nobody. The cards under the map show who leads.</p>
         <p><strong>Debates:</strong> Every 10 rounds, everyone secretly bids up to $300M on debate prep. The highest bid gains 5 Approval and the lowest loses 2 (unless it's a tie for last). Every bid is spent and goes to the Donor Ball. If the top bids tie, the candidate with fewer Electoral Votes wins. There's no debate in the final round.</p>
         <p><strong>Contests:</strong> Once nationwide campaigning opens, you can contest one rival endorsement per turn. It costs twice the list price plus 2 Public Approval, win or lose. Both sides roll two dice and the higher total takes it (ties go to the defender). The defender adds +1 per Campaign Center, +5 for an HQ, +1 for a Military Base, and +1 on their Home State. If you win, its buildings are torn down and the loser gains 1 Approval. A contested endorsement is then safe for 3 rounds.</p>
