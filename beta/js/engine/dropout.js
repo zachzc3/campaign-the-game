@@ -1,6 +1,8 @@
 // Super Tuesday: on the long Tabletop board the last-place campaign drops out until two finalists remain,
 // so one of them can reach a majority. Their endorsements reopen and their donors split between the rest.
-import { addLog, formatMoney, getStandings, recordEvSnapshot } from "./state.js";
+import { addLog, formatMoney, getStandings, getStateControl, recordEvSnapshot } from "./state.js";
+import { getStateProperties } from "../data/properties.js";
+import { STATES } from "../data/states.js";
 
 export const SUPER_TUESDAY_ROUND = 30;
 
@@ -23,6 +25,12 @@ export function superTuesday(state) {
   const standings = getStandings(state).filter((r) => !r.p.out);
   if (standings.length <= 2) return null;
   const { p: last, ev } = standings.at(-1);
+  // States the others won stay theirs while the dropped campaign's office there is empty
+  state.stKeepers ||= {};
+  for (const code of Object.keys(STATES)) {
+    const winner = getStateControl(state, code);
+    if (winner && winner !== "mixed" && winner !== last.id && getStateProperties(code).some((p) => state.ownership[p.id].ownerId === last.id)) state.stKeepers[code] = winner;
+  }
   let released = 0;
   for (const slot of Object.values(state.ownership)) {
     if (slot.ownerId !== last.id) continue;

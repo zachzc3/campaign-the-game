@@ -55,6 +55,7 @@ export function aiDebateBid(state, player) {
 // Every bid is spent, win or lose. A tied top bid goes to whoever is behind on Electoral Votes.
 export function holdDebate(state, bids) {
   const ranked = state.players
+    .filter((player) => !player.out)
     .map((player) => {
       const bid = Math.max(0, Math.min(bids[player.id] || 0, getMaxDebateBid(player)));
       // A running mate can make a bid count for more or less, but only if there is one
