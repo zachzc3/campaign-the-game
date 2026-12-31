@@ -6,7 +6,7 @@ A political strategy board game by **Zachary Cortez**. Serve this directory over
 
 ## Choosing a campaign
 
-- **Quick Play** starts a three-candidate Classic game.
+- **Quick Play** starts a short three-candidate race: first to 180 votes, or the leader after 20 rounds. Super Tuesday and running mates are off. Choose Custom Campaign for the full race to 270.
 - **Road to the White House** runs eight elections from City Council to re-election. Local campaigns use the national board as a support meter with shorter deadlines and smaller targets. Winning advances the career. Losing allows another run. Funds, allies, past investigations and rival grudges carry forward.
 - **Custom Campaign → Advanced** enables eight staff roles, travel upgrades, timed debates, local events, ethics reviews, Election Central and the scenario deck. Choose from eleven formats and nine election years. The 1960 scenario has 537 votes and a majority of 269. The fictional 2028 scenario uses the 2024 allocation.
 - **Candidate studio** saves a portrait, campaign button and slogan for the first human candidate. Music is optional.

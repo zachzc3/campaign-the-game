@@ -14,6 +14,17 @@ import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS, INSPIRE_CARD
 
 export const BLITZ_TARGET = 180;
 
+// Quick Play: a race to the Blitz target sized for one short sitting. Under 40 rounds Super Tuesday never drops anyone,
+// and the round-16 convention is off because it would come too late to matter.
+export const QUICK_OPTIONS = {
+  mode: "blitz",
+  targetEV: BLITZ_TARGET,
+  startingPropsPerPlayer: 0, // three random starters can hand someone the race by round 7
+  electionRound: 20,
+  runningMates: false,
+  speed: "fast",
+};
+
 export const SAVE_KEY = "campaign_the_game_save_v5" /* v5: 80-space Tabletop board with mayors, so v4 saves no longer fit */;
 
 export const PLAYER_COLORS = [

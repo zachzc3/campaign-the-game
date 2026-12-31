@@ -21,6 +21,7 @@ import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS } from "./dat
 import {
   DEFAULT_OPTIONS,
   BLITZ_TARGET,
+  QUICK_OPTIONS,
   REGION_BONUS,
   addLog,
   clearSavedGame,
@@ -161,7 +162,7 @@ function menu(){
   appEl.innerHTML=cover(hasSavedGame());
   const button=(id,fn)=>appEl.querySelector('#'+id)?.addEventListener('click',fn);
   button('resume',()=>{renderSetup();document.querySelector('#btn-resume-save')?.click()});
-  button('custom',()=>{if(setupOptions.career||setupOptions.series)setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};renderSetup()});
+  button('custom',()=>{if(setupOptions.career||setupOptions.series||setupOptions.quick)setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};renderSetup()});
   button('quick',()=>quick(false));
   button('learn',()=>lesson(0));
   button('online',async()=>{
@@ -192,7 +193,7 @@ function careerMenu(c){
 }
 function quick(guided){
   setupPlayers=[{name:'You',isAI:false,careerId:'senator'},newBot('tech_mogul'),newBot('military_leader')];
-  setupOptions={...DEFAULT_OPTIONS,speed:'fast',guidedHints:true,aiDifficulty:guided?'casual':'competitive'};
+  setupOptions={...DEFAULT_OPTIONS,...QUICK_OPTIONS,quick:true,guidedHints:true,aiDifficulty:guided?'casual':'competitive'};
   startGame();
 }
 function lesson(i){
@@ -1241,7 +1242,7 @@ function openAuctionModal(propertyId, onDone, { intro = "", passerId = null, exc
         },
       })),
       {
-        label: humanLeads ? `Sell to ${escapeHtml(leader.name)} (${formatMoney(price)})` : "Stop Bidding",
+        label: humanLeads ? `${leader.name === "You" ? "Claim" : `${escapeHtml(leader.name)}: Claim`} for ${formatMoney(price)}` : "Stop Bidding",
         cls: humanLeads ? "btn-primary" : "btn-ghost",
         onClick: () => {
           // Once the humans drop out, the bots settle it between themselves

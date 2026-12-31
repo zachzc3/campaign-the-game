@@ -11,6 +11,8 @@ import {escapeHtml as e} from './render.js'
 
 const decks={news:['✷','Breaking News','National headlines can change funds or public approval.'],october:['◆','October Surprise','Choose whether to risk a gamble or play it safe.'],leak:['⚠','Scandal','Protest a leak or face the consequences. Protection blocks a scandal automatically.'],special:['★','Political Influence','Collect a power card or resolve an immediate political event.']}
 const corners={donor:['✦','Donor Gala'],fec:['♜','Campaign HQ'],jail:['⚖','Investigation'],audit:['♛','Convention']}
+// Names short enough to fit one board space without breaking mid-word
+const short={news:'News',special:'Power'}
 const icons=['$','↗','✈','⬟','✷','★']
 export function gold(s,rolling){
  if(!s.options.tabletop||s.options.gold===false)return ''
@@ -31,7 +33,7 @@ export function tableBoard(s,dice,actions){
    const [icon,name]=corners[tile.corner]||decks[tile.type]||['✈',tile.label]
    const pawns=s.players.filter(a=>a.position===i)
    return `<button type="button" class="tile square5 ${tile.type} ${tile.corner||''} ${i===p.position?'active-pos':''}" style="grid-area:${y}/${x};--stripe:${set?.color||'#c49e53'};--paper:${owner?.colorLight||'#fff7df'};--ink:${owner?.color||'#1a2940'}" data-tile-index="${i}" ${set?`data-tile-set="${set.id}"`:''} title="${e(tile.fullName)}${set?' · '+set.name+' · '+formatMoney(prop.cost):''}${owner?' · '+e(owner.name):''}">
-    ${prop?`<i></i><span>${getLandmark(prop)}</span><b>${e(tile.label)}</b><small>${STATES[prop.state].ev} EV</small>${slot.mortgaged?'<em>M</em>':slot.hasHQ||slot.centers?'<em>★</em>':''}`:`<span>${icon}</span><b>${name}</b>`}
+    ${prop?`<i></i><span>${getLandmark(prop)}</span><b>${e(tile.label)}</b><small>${STATES[prop.state].ev} EV</small>${slot.mortgaged?'<em>M</em>':slot.hasHQ||slot.centers?'<em>★</em>':''}`:`<span>${icon}</span><b>${short[tile.type]||name}</b>`}
     ${pawns.length?`<div class="pawns5">${pawns.map(a=>`<span data-pawn="${a.id}" class="token" style="background:${a.color}">${piece(a)}</span>`).join('')}</div>`:''}</button>`
  }).join('')
  return `<div class="board-wrap wood5"><div class="surface5">${ring}
@@ -107,6 +109,6 @@ export function stop(s,p,l,show,done){
  return true
 }
 export const rulebook=`<h3>Tabletop · 80 stops</h3><p>Move with two white dice and the blue travel die. Only the white dice count for doubles. The gold Campaign Die gives $50M, +2 approval, a free ±3 charter, protection from a harmful news card, scandal or charge, a news draw, or an immediate career power.</p>
-<p>Paydays are doubled on this board. <strong>Super Tuesday:</strong> at the start of round 30 the candidate in last place drops out. With four players, the first drop-out comes at round 20. Their endorsements open up again and their leftover cash is split between the remaining campaigns, so the last two race to 270.</p>
+<p>Paydays are doubled on this board. <strong>Super Tuesday</strong> (campaigns of 40 rounds or more, so not Quick Play): at the start of round 30 the candidate in last place drops out. With four players, the first drop-out comes at round 20. Their endorsements open up again and their leftover cash is split between the remaining campaigns, so the last two race to 270.</p>
 <p>Choose your route at each corner: keep going, turn back to the last region, cut across to skip a region, or fly. Pass Campaign HQ for income, with at least 40 walking steps between repeat paydays. Choose an airport flight for $100M, $75M, $50M or free depending on your vehicle. No paid flights in Grassroots.</p>
 <p>Every state is winner-take-all. Most states have one endorsement, the governor. California, Texas, Florida, New York, Illinois and Pennsylvania also have two city mayors. Hold two of the three offices and you win all of that state’s votes. If three candidates each hold one, the governor wins it. Complete a property set for cheaper buildings, higher charges and stronger defense. Three doubles or a penalty card sends you to investigation. Pay the fee, use a pardon or roll doubles to leave.</p>`
