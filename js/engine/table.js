@@ -26,7 +26,8 @@ export function bulletin(s,p){
 }
 export function campaignDie(s,p){
  if(!s.options.tabletop||s.options.gold===false)return
- const face=faces[Math.floor(random()*6)]
+ const pool=s.options.compact?faces.filter(face=>face!=='Charter'):faces
+ const face=pool[Math.floor(random()*pool.length)]
  s.goldFace=face
  let detail=''
  if(face==='Fundraiser'){p.cash+=50;detail='+$50M'}
@@ -108,6 +109,7 @@ function pickRoute(s,p,n){
  if(dir!==d||offset)p.turnAt={corner,dir,offset}
 }
 export function botMove(s,p,n){
+ if(s.options.compact)return n
  if(s.goldFace==='Charter'){
    const choices=Array.from({length:7},(_,i)=>n+i-3).filter(i=>i>0)
    const value=i=>targetValue(s,p,tileAfter(p,i))

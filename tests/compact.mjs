@@ -28,3 +28,35 @@ selectBoard(true)
 assert.equal(BOARD_TILES.length,80)
 assert.equal(PROPERTIES.length,63)
 assert.equal(wrap(-1),79)
+
+// A roll always advances by its full value, even across multiple corners.
+import {botMove} from '../js/engine/table.js'
+import {movePlayerBy} from '../js/engine/rules.js'
+import {isUnlocked} from '../js/engine/opening.js'
+import {loadGameState,SAVE_KEY} from '../js/engine/state.js'
+assert.equal(BOARD_TILES.filter(t=>t.type==='airport').length,4)
+const quick=createGameState(seats,{tabletop:true,compact:true})
+assert.ok(!BOARD_TILES.some(t=>t.type==='airport'))
+assert.ok(!quick.decks.special.some(id=>id.endsWith('_jump')))
+quick.round=5
+assert.equal(isUnlocked(quick,'travel'),false)
+quick.goldFace='Charter'
+for(const player of quick.players){
+ for(let start=0;start<40;start++){
+  player.position=start
+  const steps=player.isAI?botMove(quick,player,13):13
+  movePlayerBy(quick,player,steps)
+  assert.equal(player.position,(start+13)%40)
+  assert.equal(player.direction,1)
+  assert.equal(player.turnAt,undefined)
+ }
+}
+quick.players[0].direction=-1
+quick.players[0].turnAt={corner:10,dir:-1,offset:10}
+quick.decks.special.push('spec_donor_jump')
+Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:key=>key===SAVE_KEY?JSON.stringify(quick):null}})
+const resumed=loadGameState()
+delete globalThis.localStorage
+assert.equal(resumed.players[0].direction,1)
+assert.equal(resumed.players[0].turnAt,undefined)
+assert.ok(!resumed.decks.special.includes('spec_donor_jump'))

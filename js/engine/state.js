@@ -84,6 +84,10 @@ export function formatMoney(millions) {
   return `${sign}$${Math.round(abs)}M`;
 }
 
+function specialCards(options) {
+  return options.compact ? SPECIAL_ABILITY_CARDS.filter(card => !card.effect?.moveToCorner) : SPECIAL_ABILITY_CARDS;
+}
+
 export function createGameState(playerConfigs, rawOptions = {}) {
   const options = { ...DEFAULT_OPTIONS, ...rawOptions };
   selectBoard(options.tabletop,options.compact);
@@ -187,7 +191,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
   }
 
   const disabled = new Set(options.disabledCards || []);
-  const specialPool = SPECIAL_ABILITY_CARDS.filter(
+  const specialPool = specialCards(options).filter(
     (c) => (!someoneHasOrganizer || c.kind !== "protest") && !disabled.has(c.id)
   );
   const leaksPool = LEAKS_DECK.filter((c) => !disabled.has(c.id));
@@ -211,7 +215,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
     decks: {
       leaks: shuffle((leaksPool.length ? leaksPool : LEAKS_DECK).map((c) => c.id)),
       october: shuffle((octPool.length ? octPool : OCTOBER_SURPRISES_DECK).map((c) => c.id)),
-      special: shuffle((specialPool.length ? specialPool : SPECIAL_ABILITY_CARDS).map((c) => c.id)),
+      special: shuffle((specialPool.length ? specialPool : specialCards(options)).map((c) => c.id)),
     },
     pregameQueue: [],
     pendingDebate: null, // { number, topic } while a debate is waiting to be held
@@ -558,7 +562,7 @@ export function drawCardId(state, deckName) {
         ? LEAKS_DECK
         : deckName === "october"
         ? OCTOBER_SURPRISES_DECK
-        : SPECIAL_ABILITY_CARDS;
+        : specialCards(state.options);
     const filtered = source.filter((c) => !disabled.has(c.id));
     state.decks[deckName] = shuffle((filtered.length ? filtered : source).map((c) => c.id));
   }
@@ -641,6 +645,17 @@ export function loadGameState() {
         parsed.options.electionRound = DEFAULT_OPTIONS.electionRound;
         parsed.options.mode = "standard";
       }
+    }
+    if (parsed.options?.compact) {
+      // Older Quick Play saves could be heading backwards or awaiting a turn.
+      for (const player of parsed.players) {
+        player.direction = 1;
+        delete player.turnAt;
+        delete player.planTravel;
+        delete player.tripPicked;
+      }
+      const allowed = new Set(specialCards(parsed.options).map(card => card.id));
+      parsed.decks.special = parsed.decks.special.filter(id => allowed.has(id));
     }
     return parsed;
   } catch {

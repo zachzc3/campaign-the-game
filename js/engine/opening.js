@@ -6,6 +6,7 @@ const UNLOCK_ROUND = { hq: 2, trade: 2, goals: 3, travel: 3, contests: 4 };
 export const GOALS_ROUND = UNLOCK_ROUND.goals;
 
 export function isUnlocked(state, feature) {
+  if (state.options?.compact && feature === "travel") return false;
   return !state.options?.gradual || state.round >= UNLOCK_ROUND[feature];
 }
 
@@ -15,6 +16,7 @@ export function getOpeningTip(state) {
   const text = [
     `Roll, then buy where you land. First to ${state.targetEV} votes wins. Path to ${state.targetEV} shows your best targets.`,
     "New: visit Campaign HQ once a turn for a boost, and trade endorsements with rivals.",
+    state.options.compact ? "Check your secret goal for a chance to earn a reward." :
     `New: ${state.options.secretGoals ? "a secret goal to finish for a reward, and " : ""}travel options that shift your roll by one stop for $50M.`,
     "New: contests. Spend cash and approval to fight for a rival's endorsement.",
   ][state.round - 1];

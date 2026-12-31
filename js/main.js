@@ -894,6 +894,7 @@ function getTileHelp(tile) {
 // ==================== FORKS ====================
 // Ask for a route if this roll passes a fork with a real choice, then carry on
 function withRoute(player, steps, onReady) {
+  if(gameState.options.compact) return onReady();
   if(gameState.options.tabletop){
     if(player.tripPicked){delete player.tripPicked;return onReady();}
     return junction(gameState,player,steps,showModal,()=>onReady(),tile=>tripSummary(tile,player));
@@ -2985,6 +2986,7 @@ function tripSummary(tile, player) {
 }
 
 function chooseTravel(player, sum, move) {
+  if(gameState.options.compact) return move(sum);
   const charter=gameState.options.tabletop&&gameState.goldFace==='Charter';
   if(!charter&&(gameState.options.format==="grassroots"||(!player.planTravel&&!player.transport)))return move(sum);
   delete player.planTravel;

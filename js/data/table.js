@@ -33,10 +33,10 @@ const corners=[['donor','National Donor Gala'],['fec','Campaign Headquarters'],[
 const replace=(obj,data)=>{for(const key of Object.keys(obj))delete obj[key];Object.assign(obj,data)}
 // Each + group shares one endorsement. The map still scores each state once.
 const compactRoutes={
- northeast:'ME+NH+VT MA+RI CT news NY JFK NJ PA MD+DE+DC',
- south:'VA NC SC+GA ATL FL special AL+MS LA+AR TX+OK',
- midwest:'TN+KY OH+WV MI ORD WI+MN IL IN+MO october IA+NE+KS',
- west:'ND+SD+MT WY+ID+UT CO leak NV+AZ NM LAX CA OR+WA+AK+HI'
+ northeast:'ME+NH+VT MA+RI CT news NY special NJ PA MD+DE+DC',
+ south:'VA NC SC+GA news FL special AL+MS LA+AR TX+OK',
+ midwest:'TN+KY OH+WV MI news WI+MN IL IN+MO october IA+NE+KS',
+ west:'ND+SD+MT WY+ID+UT CO leak NV+AZ NM news CA OR+WA+AK+HI'
 }
 export function stopState(prop){
  const st=STATES[prop.state]
