@@ -892,20 +892,20 @@ export function renderGameShell(state, uiState = {}) {
         <div class="player-card ${isCur ? "active" : ""} ${p.out ? "out" : ""}" style="--p-color:${p.color}">
           <div class="pc-top">
             <div>
-              <div class="pc-name">${p.brand?.face?`<span class="mini4">${portrait(p,{id:p.brand.face})}</span> ${escapeHtml(p.brand.pin)}`:pieces[p.piece ?? p.index]?.[0] || p.careerIcon} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>
+              <div class="pc-name">${p.brand?.face?`<span class="mini4">${portrait(p,{id:p.brand.face})}</span> ${escapeHtml(p.brand.pin)}`:persona ? `<span class="mini4">${portrait(p,persona)}</span>` : pieces[p.piece ?? p.index]?.[0] || p.careerIcon} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>
               ${p.brand?.slogan?`<small>${escapeHtml(p.brand.slogan)}</small>`:""}<div class="pc-career">${p.out ? `Dropped out at Super Tuesday (round ${p.outRound})` : `${p.careerName} • ${statesWon.length} state${statesWon.length === 1 ? "" : "s"} won`}</div>
             </div>
-            <div class="pc-ev">${ev} / ${state.targetEV}</div>
+            <div class="pc-ev" data-score="${p.id}">${ev} / ${state.targetEV}</div>
           </div>
           <div class="ev-bar"><span style="width:${pct}%"></span></div>
-          <div class="pc-stats">
+          <details class="stats-fold"><summary>${formatMoney(p.cash)} · ${p.approval} approval · Details</summary><div class="pc-stats">
             <span title="Available campaign cash">💰 ${formatMoney(p.cash)}</span>
             <span title="FEC Quarter payday income">📶 Net Lv.${p.networking} (${formatMoney(getNetworkingIncome(p, state))}/lap)</span>
             <span title="Approval changes endorsement prices and contest rolls">📊 ${p.approval >= 0 ? "+" : ""}${p.approval} (${getApprovalTier(p.approval).name})</span>
             <span title="FEC Quarter paydays completed">💵 ${p.laps} Payday${p.laps === 1 ? "" : "s"}</span>
             <span title="Trade Permits remaining">🤝 ${p.tradePermits} Permit${p.tradePermits === 1 ? "" : "s"}</span>
           </div>
-          <div class="pc-badges">
+          </details><div class="pc-badges">
             ${frontrunnerId === p.id ? `<span class="mini-badge grudge" title="Crossed 70% target EV with a wide lead: challengers get +1 on Contest rolls">🔦 Frontrunner</span>` : ""}
             ${persona ? `<span class="mini-badge" title="${persona.summary}">${persona.icon} ${persona.title}</span>` : ""}
             ${grudge ? `<span class="mini-badge grudge" title="Grudges make a bot likelier to contest that rival and harder to trade with">${grudge.level >= 4 ? "🤬 Furious" : grudge.level >= 2 ? "😠 Angry" : "😒 Annoyed"} at ${escapeHtml(getPlayerById(state, grudge.rivalId).name.replace(/^You$/, "you"))}</span>` : ""}
@@ -1346,6 +1346,7 @@ export function renderHomeBody(state, player, offers) {
   const home = STATES[player.homeState];
   const region = REGIONS[player.homeRegion].name;
   const extra = offers.length - 3;
+  const picked = state.options.gradual && offers.some(id => state.ownership[id].ownerId === player.id);
   const cards = offers
     .map((id) => {
       const prop = PROPERTY_MAP[id];
@@ -1358,7 +1359,7 @@ export function renderHomeBody(state, player, offers) {
           <span>${st.name}: <strong>${st.ev} EV</strong>${st.propsRequired > 1 ? ` · ${getStateProperties(prop.state).filter(x=>state.ownership[x.id].ownerId===player.id).length}/${st.propsRequired} held` : ""}</span>
           <span style="color:var(--muted)">${PROPERTY_SETS[prop.setId].name} • Charge ${formatMoney(prop.rents[0])}</span>
           <b>${mine ? "" : forecast(state,player,prop)+(player.cash>=price?" · "+formatMoney(player.cash-price)+" left":"")}</b>
-          <button class="btn btn-sm btn-emerald" data-offer="${id}" ${mine || player.cash < price ? "disabled" : ""}>${mine ? "✓ Yours" : `Buy for ${formatMoney(price)}`}</button>
+          <button class="btn btn-sm btn-emerald" data-offer="${id}" ${picked || mine || player.cash < price ? "disabled" : ""}>${mine ? "✓ Yours" : picked ? "Passed" : `Buy for ${formatMoney(price)}`}</button>
         </div>`;
     })
     .join("");
@@ -1375,7 +1376,7 @@ export function renderHomeBody(state, player, offers) {
     </div>
     <p style="font-size:13.5px">${!player.firstLap ? "Nationwide campaigning is open." : state.options.mode === "blitz" ? `Buy in ${region} until round 4 or your first lap ends, whichever comes first.` : `<strong>Your first lap:</strong> you can only buy endorsements in the <strong>${region}</strong>. Get back around to ${home.name} and the whole country opens up.`}</p>
     <h4 style="margin:12px 0 6px">Your starting offers${extra > 0 ? ` (${extra} extra from your ${player.careerName} career)` : ""}</h4>
-    <p style="margin:0 0 8px;font-size:12.5px;color:var(--muted)">Buy any you like, from any region. You have ${formatMoney(player.cash)}.</p>
+    <p style="margin:0 0 8px;font-size:12.5px;color:var(--muted)">${state.options.gradual ? (picked ? 'Opening choice made. Continue to the board.' : 'Choose one endorsement or save your cash. Two offices win a three-office state.') : 'Buy any you like, from any region.'} You have ${formatMoney(player.cash)}.</p>
     <div class="list-grid ${offers.length === 4 || offers.length === 2 ? "cols-2" : ""}">${cards}</div>
     ${field}`;
 }
@@ -1431,7 +1432,7 @@ export function renderContestBody(state, player) {
   const items = targets
     .map(({ prop, check, odds, change }) => {
       const owner = getPlayerById(state, state.ownership[prop.id].ownerId);
-      const { attack, defense, scrutiny, homeTurf } = getContestBonuses(state, player, prop.id);
+      const { attack, defense, scrutiny, homeTurf, ads, regionalAttack, regionalDefense } = getContestBonuses(state, player, prop.id);
       const effects = state.players
         .filter((p) => change[p.id])
         .map((p) => `${p.id === player.id ? "You" : escapeHtml(p.name)} ${signed(change[p.id])} EV`)
@@ -1441,7 +1442,7 @@ export function renderContestBody(state, player) {
           <strong>${prop.name}</strong>
           <span style="color:${owner.color};font-weight:700">Held by ${escapeHtml(owner.name)}</span>
           <span>${effects ? `If you win: <strong>${effects}</strong>` : `<span style="color:var(--muted)">No EV change on its own</span>`}</span>
-          <span style="color:var(--muted)">Rolls: you ${signed(attack)}, them ${signed(defense)}${scrutiny ? ` • <strong style="color:var(--crimson)">🔦 +1 Scrutiny</strong>` : ""}${homeTurf ? ` • <strong>🏠 +1 Home turf</strong>` : ""}</span>
+          <span style="color:var(--muted)">Rolls: you ${signed(attack)}, them ${signed(defense)}${ads?" · Ads +2":""}${regionalAttack?" · Regional attack +1":""}${regionalDefense?" · Regional defense +1":""}${scrutiny ? ` • <strong style="color:var(--crimson)">🔦 +1 Scrutiny</strong>` : ""}${homeTurf ? ` • <strong>🏠 +1 Home turf</strong>` : ""}</span>
           <button class="btn btn-sm btn-crimson contest-btn" data-contest="${prop.id}" ${check.ok ? "" : "disabled"}>
             ${check.ok ? `Contest • ${formatMoney(getContestCost(state, player, prop.id))} (${Math.round(odds * 100)}%)` : check.reason}
           </button>

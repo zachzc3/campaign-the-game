@@ -1,4 +1,4 @@
-# Campaign: The Game — Version 5.0
+# Campaign: The Game — Version 5.1
 
 Tabletop Edition starts on an 80-space board with 63 endorsements, 14 regional property sets and four airports, and a third travel die. Every state is winner-take-all. California, Texas, Florida, New York, Illinois and Pennsylvania have a governor and two city mayors; whoever holds the most of them gets all of the state’s electoral votes, and the governor breaks a three-way split. Custom setup lets you disable the gold Campaign Die or play the original 80-space Legacy board. Older saves continue on Legacy.
 
@@ -6,9 +6,9 @@ A political strategy board game by **Zachary Cortez**. Serve this directory over
 
 ## Choosing a campaign
 
-- **Quick Play** starts a short three-candidate race against Casual rivals, who take one starting offer and pass on about a third of what they could buy: first to 180 votes, or the leader after 20 rounds. Super Tuesday and running mates are off. Actions arrive over the first four rounds, for rivals too: Campaign HQ and trades in round 2, secret goals and travel options in round 3, contests in round 4. Choose Custom Campaign for the full race to 270.
+- **Quick Play** starts a short three-candidate race against Casual rivals, who take one starting offer and pass on about a third of what they could buy: first to 180 votes, or the leader after 20 rounds. Super Tuesday and running mates are off. Actions arrive over the first four rounds, for rivals too: Campaign HQ and trades in round 2, secret goals and travel options in round 3, contests in round 4. Choose Full Campaign for the full race to 270.
 - **Road to the White House** runs eight elections from City Council to re-election. Local campaigns use the national board as a support meter with shorter deadlines and smaller targets. Winning advances the career. Losing allows another run. Funds, allies, past investigations and rival grudges carry forward.
-- **Custom Campaign → Advanced** enables eight staff roles, travel upgrades, timed debates, local events, ethics reviews, Election Central and the scenario deck. Choose from eleven formats and nine election years. The 1960 scenario has 537 votes and a majority of 269. The fictional 2028 scenario uses the 2024 allocation.
+- **Full Campaign → Advanced** enables eight staff roles, travel upgrades, timed debates, local events, ethics reviews, Election Central and the scenario deck. Choose from eleven formats and nine election years. The 1960 scenario has 537 votes and a majority of 269. The fictional 2028 scenario uses the 2024 allocation.
 - **Candidate studio** saves a portrait, campaign button and slogan for the first human candidate. Music is optional.
 - **Presidential Library** stores up to 80 election maps, local rankings, achievements and the last completed series. Download a result as an SVG. Saves and the library are specific to the browser and site. Switching between a hosted copy and the standalone file creates separate records.
 
@@ -70,3 +70,11 @@ python -m http.server 8000
 ```
 
 Then open `http://localhost:8000` in your browser.
+
+## Tabletop 5.1
+
+Daily Challenge uses Quick Play with a seed based on the UTC date. Each Quick Play candidate can buy one opening offer. Tabletop deals offer distinct states with a mid-sized state and a multi-office state when available. Route previews use conditions before movement.
+
+Holding three states in a region grants +1 on contest rolls there. Campaign HQ offers attack ads against one rival for $75M, adding +2 to your contest roll against them that turn. Advanced tabletop campaigns unlock training at three and six held states. Spend an HQ action on a permanent 5% endorsement discount or $40M more per payday. Choose the same track twice to double the benefit.
+
+Run the release checks with `node tests/release.mjs`.

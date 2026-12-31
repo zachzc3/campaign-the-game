@@ -3202,3 +3202,30 @@ body:has(.modal-backdrop.docked) [data-turn-action]{opacity:.3;filter:grayscale(
 .bid-max{display:block;font-weight:700}
 .bid-max output{float:right;font-size:18px;color:var(--navy)}
 .bid-max input{display:block;width:100%;height:32px;accent-color:#047857}
+
+/* Campaign 5.1 */
+.cover button em{display:block;font:600 12px/1.45 Inter,sans-serif;margin-top:4px;opacity:.87}
+.play-pair{display:flex;gap:10px;width:94%;margin:auto}
+.play-pair button{padding:12px 4px}
+.cover #daily{background:#203957;border-color:#be9d60}
+.stats-fold summary{cursor:pointer;font-size:13px;padding:5px 0}
+.stats-fold[open] .pc-stats{padding:5px 0}
+.layout5 [data-turn-action]:is([data-turn-action=roll],[data-turn-action=end-turn]){
+ background:linear-gradient(#ffe596,#f5b935);color:#112240;border:1px solid #936318;
+ font-weight:800;padding:11px 15px;box-shadow:0 3px 0 #95601c
+}
+.surface5 .square5.linked-state{outline:3px solid #ffcc46;z-index:3;transform:scale(1.14)}
+.us-state-path.linked-state{stroke:#eaa212!important;stroke-width:5!important;filter:brightness(1.25)}
+.trips .modal-footer{display:grid;grid-template-columns:1fr;max-height:60dvh;overflow:auto;justify-content:stretch}
+.trips .modal-footer .btn{display:block;text-align:left;white-space:normal;line-height:1.35;padding:9px 12px}
+.trips .btn span{display:block;color:#ffdc86;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.trips .btn small{display:block;font-size:13px;font-weight:500}
+@media(min-width:1061px){
+ .layout5 .seat5{display:none}
+ .layout5 .wood5{padding:3px}
+ .layout5 .wood5:not(.zoomed5) .surface5{min-width:0}
+}
+@media(prefers-reduced-motion:no-preference){
+ .pc-ev.gained{animation:gain .85s ease-out}
+ @keyframes gain{30%{color:#12653d;transform:scale(1.14);background:#ffe9a7}}
+}

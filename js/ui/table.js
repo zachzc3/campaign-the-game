@@ -32,7 +32,7 @@ export function tableBoard(s,dice,actions){
    const set=prop&&PROPERTY_SETS[prop.setId]
    const [icon,name]=corners[tile.corner]||decks[tile.type]||['✈',tile.label]
    const pawns=s.players.filter(a=>a.position===i)
-   return `<button type="button" class="tile square5 ${tile.type} ${tile.corner||''} ${i===p.position?'active-pos':''}" style="grid-area:${y}/${x};--stripe:${set?.color||'#c49e53'};--paper:${owner?.colorLight||'#fff7df'};--ink:${owner?.color||'#1a2940'}" data-tile-index="${i}" ${set?`data-tile-set="${set.id}"`:''} title="${e(tile.fullName)}${set?' · '+set.name+' · '+formatMoney(prop.cost):''}${owner?' · '+e(owner.name):''}">
+   return `<button type="button" class="tile square5 ${tile.type} ${tile.corner||''} ${i===p.position?'active-pos':''}" style="grid-area:${y}/${x};--stripe:${set?.color||'#c49e53'};--paper:${owner?.colorLight||'#fff7df'};--ink:${owner?.color||'#1a2940'}" data-office="${prop?.state||''}" data-tile-index="${i}" ${set?`data-tile-set="${set.id}"`:''} title="${e(tile.fullName)}${set?' · '+set.name+' · '+formatMoney(prop.cost):''}${owner?' · '+e(owner.name):''}">
     ${prop?`<i></i><span>${getLandmark(prop)}</span><b>${e(tile.label)}</b><small>${STATES[prop.state].ev} EV</small>${slot.mortgaged?'<em>M</em>':slot.hasHQ||slot.centers?'<em>★</em>':''}`:`<span>${icon}</span><b>${short[tile.type]||name}</b>`}
     ${pawns.length?`<div class="pawns5">${pawns.map(a=>`<span data-pawn="${a.id}" class="token" style="background:${a.color}">${piece(a)}</span>`).join('')}</div>`:''}</button>`
  }).join('')
@@ -71,7 +71,7 @@ export function bindTable(s,ui,show,refresh){
    btn.onclick=()=>show({title,body:`<div class="draw5 ${btn.dataset.deck5}">${icon} &nbsp; ${title}</div><p>${description}</p><p>Land on the matching space to draw.</p>`})
  }
 }
-export function junction(s,p,steps,show,go){
+export function junction(s,p,steps,show,go,preview=tile=>tile.label){
  const d=p.direction
  const distance=wrap(-p.position*d)%SIDE
  if(!steps||distance>=steps)return go(steps)
@@ -83,7 +83,7 @@ export function junction(s,p,steps,show,go){
    const dest=wrap(corner+offset+dir*left)
    const side=sideAfter(corner,dir,offset)
    label=label+' '+SIDE_NAMES[side]+' · '+openOnSide(s,side)+' open'
-   choices.push({label:label+' → '+BOARD_TILES[dest].label+(cost?' · $'+cost+'M':''),disabled:p.cash<cost,onClick:()=>{
+   choices.push({label:'<span>'+label+(cost?' · $'+cost+'M':'')+'</span>'+preview(BOARD_TILES[dest]),disabled:p.cash<cost,onClick:()=>{
      p.cash-=cost
      p.turnAt={corner,dir,offset}
      addLog(s,p.name+' • '+label+' to '+BOARD_TILES[dest].fullName)
@@ -94,7 +94,7 @@ export function junction(s,p,steps,show,go){
  route('Turn back to the',-d)
  route('Cut across to the',d,SIDE*d)
  if(s.options.format!=='grassroots')route('Fly to the',d,SIDE*2,price)
- show({title:'Choose your route · '+BOARD_TILES[corner].fullName,body:`<p>${left} stops remain after the corner. Pick the region you want to campaign in next. Cutting across skips one region and flying skips two. Skipped spaces award no bonuses.</p>`,dismissible:false,backdropCls:'docked',buttons:choices})
+ show({title:'Choose your route · '+BOARD_TILES[corner].fullName,body:`<p>${left} stops remain after the corner. Pick the region you want to campaign in next. Cutting across skips one region and flying skips two. Skipped spaces award no bonuses.</p>`,dismissible:false,backdropCls:'docked trips',buttons:choices})
 }
 export function stop(s,p,l,show,done){
  const pick=(label,apply,disabled=false)=>({label,disabled,onClick:()=>{apply();addLog(s,p.name+' • '+label);done()}})

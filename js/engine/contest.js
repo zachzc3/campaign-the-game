@@ -1,3 +1,4 @@
+import {REGIONS, REGION_OF} from '../data/regions.js'
 import {ownsFullSet} from './state.js'
 // Contesting a rival's endorsement: spend cash and approval, then settle it with a dice-off
 
@@ -38,13 +39,18 @@ export function getContestBonuses(state, attacker, propertyId) {
   const code = PROPERTY_MAP[propertyId].state;
   const scrutiny = getFrontrunnerId(state) === owner.id && attacker.id !== owner.id ? 1 : 0;
   const homeTurf = owner.homeState === code ? 1 : 0;
+  const regional = player => state.options.tabletop &&
+    REGIONS[REGION_OF[code]].states.filter(k=>getStateControl(state,k)===player.id).length>=3 ? 1 : 0;
+  const ads = attacker.adsTarget===owner.id && attacker.adsTurn===state.turnCount ? 2 : 0;
   const shared = (player, side) =>
+    regional(player) +
     getApprovalTier(player.approval).contest +
     mateEffect(player, side, 0) +
     (isMateHome(player, code) ? MATE_HOME_BONUS : 0) +
     newsEffect(state, code, side, 0);
   return {
-    attack: shared(attacker, "attack") + scrutiny,
+    attack: shared(attacker, "attack") + scrutiny + ads,
+    ads, regionalAttack:regional(attacker), regionalDefense:regional(owner),
     defense: (state.options.tabletop&&ownsFullSet(state,owner.id,PROPERTY_MAP[propertyId].setId)?1:0)+shared(owner, "defense") + (slot.hasHQ ? 5 : slot.centers) + (slot.militaryBase ? 1 : 0) + homeTurf,
     scrutiny: Boolean(scrutiny),
     homeTurf: Boolean(homeTurf),

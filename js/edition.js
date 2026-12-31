@@ -17,15 +17,15 @@ export function edition(year=2016){
 }
 export function cover(saved){
   return `<main class="cover"><section>
-    <div class="seal">★</div><small>THE RACE TO 270 &nbsp; / &nbsp; TABLETOP 5.0</small>
+    <div class="seal">★</div><small>PRESIDENTIAL ELECTION &nbsp; / &nbsp; TABLETOP 5.1</small>
     <h1>Campaign<span>The Game</span></h1>
     <p>Win endorsements. Flip states. Take the White House.</p>
     ${saved?'<button id="resume">Continue campaign →</button>':''}
     <button id="quick">Quick Play →<em>First to 180 votes · 20 rounds</em></button>
-    <button id="career">Road to the White House</button>
-    <button id="custom">Custom Campaign</button>
-    <button id="learn">How to Play</button>
-    <footer><button id="online">Play online · Beta</button> · <button id="records">Presidential Library</button></footer><div id="settings4"><button id="music4">♫ Music</button><button id="theme4">Change theme</button><button id="style4">Candidate studio</button></div>
+    <button id="custom">Full Campaign · 270 votes<em>Custom rules · Advanced adds staff and polls</em></button>
+    <div class="play-pair"><button id="online">Online · Beta</button><button id="learn">Learn to Play</button></div>
+    <button id="daily">Daily Challenge<em>Shared Quick Play draw · resets at 00:00 UTC</em></button>
+    <footer><button id="career">Road to the White House</button> · <button id="records">Presidential Library</button></footer><div id="settings4"><button id="music4">♫ Music</button><button id="theme4">Change theme</button><button id="style4">Candidate studio</button></div>
     </section><aside><svg aria-hidden="true" viewBox="0 0 976 595">${Object.entries(STATE_PATHS).map(([k,d],i)=>`<path d="${d}" style="--delay:${i*.09}s"/>`).join('')}</svg>
     <small>50 STATES &amp; D.C. &nbsp; ★ &nbsp; 538 ELECTORAL VOTES</small></aside></main>`
 }

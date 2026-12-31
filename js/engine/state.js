@@ -478,7 +478,7 @@ export function getApprovalTier(approval) {
 export function getPurchasePrice(state, player, propertyId) {
   const { cost, state: code } = PROPERTY_MAP[propertyId];
   const approval = state.options?.approvalPrices ? getApprovalTier(player.approval).price : 1;
-  return Math.round(cost * approval * newsEffect(state, code, "price", 1));
+  return Math.round(cost * approval * (1 - 0.05*(player.skills?.field||0)) * newsEffect(state, code, "price", 1));
 }
 
 // On the first lap from home, only endorsements in the home region can be bought
@@ -488,7 +488,13 @@ export function isOpenTo(state, player, propertyId) {
 }
 
 export function drawStartingOffers(state, count) {
-  return shuffle(PROPERTIES.map((p) => p.id).filter((id) => !state.ownership[id].ownerId)).slice(0, count);
+  const deck = shuffle(PROPERTIES.filter(p => !state.ownership[p.id].ownerId));
+  if (!state.options.tabletop) return deck.slice(0,count).map(p=>p.id);
+  // Keep seeded order within each band and deal only one office per state.
+  const unique = deck.filter((p,i) => deck.findIndex(x=>x.state===p.state)===i);
+  const mid = unique.find(p => STATES[p.state].propsRequired===1 && STATES[p.state].ev>=8 && STATES[p.state].ev<=12);
+  const major = unique.find(p => STATES[p.state].propsRequired>1);
+  return [...new Set([mid,major,...unique].filter(Boolean))].slice(0,count).map(p=>p.id);
 }
 
 export function getMortgageValue(propertyId) {
@@ -515,7 +521,7 @@ export function paydayMultiplier(state) {
   return state?.options?.tabletop && state.options.doublePaydays !== false ? 2 : 1;
 }
 export function getNetworkingIncome(player, state) {
-  return (NETWORKING_INCOME[Math.min(3, Math.max(0, player.networking))] || NETWORKING_INCOME[0]) * paydayMultiplier(state);
+  return 40*(player.skills?.finance||0) + (NETWORKING_INCOME[Math.min(3, Math.max(0, player.networking))] || NETWORKING_INCOME[0]) * paydayMultiplier(state);
 }
 
 // Standings order: most EV, then highest approval, then most cash
