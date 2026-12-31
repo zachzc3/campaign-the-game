@@ -1,4 +1,4 @@
-import {selectBoard,votes} from '../data/table.js'
+import {stopState,selectBoard,votes} from '../data/table.js'
 import {random} from "../random.js";
 // Game state factory, persistence, and pure query helpers
 
@@ -86,7 +86,7 @@ export function formatMoney(millions) {
 
 export function createGameState(playerConfigs, rawOptions = {}) {
   const options = { ...DEFAULT_OPTIONS, ...rawOptions };
-  selectBoard(options.tabletop);
+  selectBoard(options.tabletop,options.compact);
   if(options.tabletop){options.swingStates=true;options.openNation=true}
   if (!options.career) options.targetEV = ELECTORAL_VOTES_TO_WIN;
   if (options.mode === "blitz" && rawOptions.startingPropsPerPlayer === undefined) {
@@ -235,13 +235,19 @@ export function createGameState(playerConfigs, rawOptions = {}) {
     const regionIds = shuffle(Object.keys(REGIONS));
     players.forEach((p, i) => {
       p.homeRegion = regionIds[i];
-      p.homeState = shuffle(getHomeStatePool(p.homeRegion))[0];
+      const homes = options.compact
+        ? REGIONS[p.homeRegion].states.filter(code => {
+            const prop = getStateProperties(code)[0];
+            return prop.state === code && stopState(prop).ev <= 17;
+          })
+        : getHomeStatePool(p.homeRegion);
+      p.homeState = shuffle(homes)[0];
       const homeProps = getStateProperties(p.homeState).map((prop) => prop.id);
       homeProps.forEach((id) => { state.ownership[id].ownerId = p.id; });
       p.homeIndex = BOARD_TILES.findIndex((t) => homeProps.includes(t.propertyId));
       p.position = p.homeIndex;
       p.firstLap = !options.openNation;
-      const st = STATES[p.homeState];
+      const st = options.compact ? stopState(PROPERTY_MAP[homeProps[0]]) : STATES[p.homeState];
       addLog(state, `🏠 ${p.name}: home state is ${st.name} (+${st.ev} EV) in the ${REGIONS[p.homeRegion].name}.`, "state_win");
       state.pregameQueue.push({ playerId: p.id, type: "home_offers", count: 3 + (CAREER_MAP[p.careerId].startRandomProps || 0) });
     });

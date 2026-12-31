@@ -1,3 +1,4 @@
+import {stopState} from './data/table.js'
 import {selectBoard} from './data/table.js'
 import {campaignDie,botMove,upgrades,invest,airfields} from './engine/table.js'
 import {bindTable,stop,junction,rulebook} from './ui/table.js'
@@ -165,6 +166,7 @@ function menu(){
   const button=(id,fn)=>appEl.querySelector('#'+id)?.addEventListener('click',fn);
   button('resume',()=>{renderSetup();document.querySelector('#btn-resume-save')?.click()});
   button('custom',()=>{if(setupOptions.career||setupOptions.series||setupOptions.guided)setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};renderSetup()});
+  button('quick',()=>guidedCampaign('',true));
   button('daily',()=>guidedCampaign('daily-'+new Date().toISOString().slice(0,10)));
   button('learn',()=>lesson(0));
   button('online',async()=>{
@@ -193,9 +195,13 @@ function careerMenu(c){
   [{label:'Start a new career',onClick:()=>careerMenu({stage:0,allies:0,scandals:0,reserve:0,rivals:{},history:[]})}]:
   [{label:'Build trust · +1 ally',cls:'btn-primary',onClick:()=>play('allies')},{label:'Take donor cash · +$150M, +1 scandal',onClick:()=>play('cash')}]});
 }
-function guidedCampaign(seed=''){
+function guidedCampaign(seed='',compact=false){
   setupPlayers=[{name:'You',isAI:false,careerId:'senator'},newBot('tech_mogul'),newBot('military_leader')];
   setupOptions={...DEFAULT_OPTIONS,...GUIDED_OPTIONS,seed,guided:true,guidedHints:true};
+  if(compact){
+    setupPlayers.pop();
+    Object.assign(setupOptions,{compact:true,tabletop:true,electionRound:0,runningMates:false});
+  }
   startGame();
 }
 function lesson(i){
@@ -307,7 +313,7 @@ function renderSetup() {
     if (saved) {
       gameState = saved;
       edition(saved.options.year);
-      selectBoard(saved.options.tabletop);
+      selectBoard(saved.options.tabletop,saved.options.compact);
       useStream(saved.options);
       lastQuipTurn = -9;
       renderGame();
@@ -751,7 +757,7 @@ function renderGame() {
         const prop = PROPERTY_MAP[tile.propertyId];
         linkState(prop.state);
         const set = PROPERTY_SETS[prop.setId];
-        const st = STATES[prop.state];
+        const st = stopState(prop);
         const setProps = getSetProperties(prop.setId);
         const slot = gameState.ownership[tile.propertyId];
         const owner = slot.ownerId ? getPlayerById(gameState, slot.ownerId) : null;
@@ -871,7 +877,7 @@ function getTileHelp(tile) {
   if(gameState.options.tabletop){
     if(tile.type==='airport')return 'Fly to any other airport for $100M, $75M, $50M or free with the presidential jet.';
     if(tile.type==='news')return 'Draw a Breaking News card. Your finances or approval may change.';
-    if(tile.type==='corner')return rulebook;
+    if(tile.type==='corner')return rulebook(gameState.options.compact);
   }
   if (tile.type === "corner") {
     if (tile.corner === "fec") return `FEC Quarter. Collect Networking income (${formatMoney(NETWORKING_INCOME[0] * paydayMultiplier(gameState))} to ${formatMoney(NETWORKING_INCOME.at(-1) * paydayMultiplier(gameState))}). Build on any complete set.`;
@@ -1198,8 +1204,8 @@ function settleAuction(propertyId, price, leaderId) {
   toastRivalWin(res, prop);
   if (res.gainedEV > 0) {
     playStateWin();
-    showToast(`⭐ ${winner.name} won ${STATES[prop.state].name} at auction!`, true);
-    say(winner, "stateWin", { state: STATES[prop.state].name });
+    showToast(`⭐ ${winner.name} won ${stopState(prop).name} at auction!`, true);
+    say(winner, "stateWin", { state: stopState(prop).name });
   } else {
     playCash();
     say(winner, "auctionWin");
@@ -2013,7 +2019,7 @@ function debateQuote(result) {
 function toastRivalWin(res, prop) {
   if (!res?.rivalWinnerId) return;
   const rival = getPlayerById(gameState, res.rivalWinnerId);
-  showToast(`⭐ ${rival.name} ${verb(rival, "takes", "take")} ${STATES[prop.state].name} (+${STATES[prop.state].ev} EV)${res.byTiebreaker ? " via Governor tiebreaker" : ""}!`, true);
+  showToast(`⭐ ${rival.name} ${verb(rival, "takes", "take")} ${stopState(prop).name} (+${stopState(prop).ev} EV)${res.byTiebreaker ? " via Governor tiebreaker" : ""}!`, true);
 }
 
 function approvalPriceNote(player, prop) {
@@ -2031,7 +2037,7 @@ function rivalWinWarning(player, prop) {
   const control = previewStateControl(gameState, prop.id, player.id);
   if (!control || control === "mixed" || control === player.id) return "";
   const rival = getPlayerById(gameState, control);
-  return `<p style="text-align:center;font-size:13px;font-weight:700;color:var(--crimson)">⚠️ This is the last endorsement in ${STATES[prop.state].name}. Buying it gives ${escapeHtml(rival.name)} the state (+${STATES[prop.state].ev} EV).</p>`;
+  return `<p style="text-align:center;font-size:13px;font-weight:700;color:var(--crimson)">⚠️ This is the last endorsement in ${stopState(prop).name}. Buying it gives ${escapeHtml(rival.name)} the state (+${stopState(prop).ev} EV).</p>`;
 }
 
 // ==================== AI TURN ====================
@@ -2736,7 +2742,7 @@ function openVictoryModal() {
 
 function openRulesModal() {
   if(gameState?.options.tabletop||(!gameState&&setupOptions.tabletop!==false)){
-    return showModal({title:"Tabletop · Rulebook",body:rulebook+"<p>Win by reaching the target or leading on Election Day. Ties go to higher approval, then more cash. Buy endorsements, trade, contest rival states and build on complete coalitions.</p><p>In Advanced play hire staff, take part in timed debates and resolve investigations. Use the Wire to review events.</p>"});
+    return showModal({title:"Tabletop · Rulebook",body:rulebook(gameState?.options.compact)+"<p>Win by reaching the target or leading on Election Day. Ties go to higher approval, then more cash. Buy endorsements, trade, contest rival states and build on complete coalitions.</p><p>In Advanced play hire staff, take part in timed debates and resolve investigations. Use the Wire to review events.</p>"});
   }
   showModal({
     title: "Campaign: The Game — Rulebook",

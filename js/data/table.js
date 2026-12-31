@@ -8,7 +8,7 @@ import {STATES} from './states.js'
 const legacy={tiles:[...BOARD_TILES],props:[...PROPERTIES],sets:{...PROPERTY_SETS},corners:{...CORNER_INDICES},
  regions:Object.fromEntries(Object.entries(REGIONS).map(([id,r])=>[id,r.states]))}
 // Board size. Four sides of SIDE spaces, each starting with a corner.
-export const SIDE=20, SIZE=SIDE*4
+export let SIDE=20, SIZE=SIDE*4
 // Zach's original design: big states need the governor and two mayors, and the
 // 25 property sets from his rules. Governors are listed by state code, mayors by id.
 // Zach's 14 property sets (Dec 30), with 2016 electoral votes. Every office in a state joins its set.
@@ -31,23 +31,51 @@ const cityLabels={nyc_mayor:'NYC',buffalo_mayor:'BUF',philadelphia_mayor:'PHL',p
 const extras={JFK:['airport','New York'],ATL:['airport','Atlanta'],ORD:['airport','Chicago'],LAX:['airport','Los Angeles'],news:['news','Breaking News'],special:['special','Political Influence'],october:['october','October Surprise'],leak:['leak','Scandal']}
 const corners=[['donor','National Donor Gala'],['fec','Campaign Headquarters'],['jail','Congressional Investigation'],['audit','National Convention']]
 const replace=(obj,data)=>{for(const key of Object.keys(obj))delete obj[key];Object.assign(obj,data)}
-export function selectBoard(table){
+// Each + group shares one endorsement. The map still scores each state once.
+const compactRoutes={
+ northeast:'ME+NH+VT MA+RI CT news NY JFK NJ PA MD+DE+DC',
+ south:'VA NC SC+GA ATL FL special AL+MS LA+AR TX+OK',
+ midwest:'TN+KY OH+WV MI ORD WI+MN IL IN+MO october IA+NE+KS',
+ west:'ND+SD+MT WY+ID+UT CO leak NV+AZ NM LAX CA OR+WA+AK+HI'
+}
+export function stopState(prop){
+ const st=STATES[prop.state]
+ return prop.members?{...st,name:prop.name,ev:prop.members.reduce((sum,c)=>sum+STATES[c].ev,0)}:st
+}
+export function selectBoard(table,compact=false){
+ SIDE=compact?10:20
+ SIZE=SIDE*4
  const props=[],sets={},tiles=[],regions={},indices={}
  if(table){
-   tableSets.forEach(([name,codes,color],i)=>{
+   if(!compact)tableSets.forEach(([name,codes,color],i)=>{
      const id='set'+i
      sets[id]={id,name:name+' Set',color,textColor:'#fff'}
      for(const code of codes.split(' '))for(const p of legacy.props)if(p.state===code)props.push({...p,setId:id})
    })
-   Object.entries(routes).forEach(([id,line],i)=>{
+   Object.entries(compact?compactRoutes:routes).forEach(([id,line],i)=>{
      const [corner,fullName]=corners[i]
      indices[corner]=tiles.length
      tiles.push({type:'corner',corner,fullName,label:fullName})
      regions[id]=[]
+     let stopIndex=0
      for(const code of line.split(' ')){
        if(extras[code]){
          const [type,label]=extras[code]
          tiles.push({type,label,fullName:type==='airport'?label+' airport':label})
+       }else if(compact){
+         const members=code.split('+')
+         const base=legacy.props.filter(p=>members.includes(p.state)&&p.role!=='mayor')
+           .sort((a,b)=>STATES[b.state].ev-STATES[a.state].ev)[0]
+         const group=Math.floor(stopIndex++/4)
+         const setId=id+group
+         sets[setId]={id:setId,name:REGIONS[id].name+' '+(group+1),color:tableSets[i*3+group][2],textColor:'#fff'}
+         const label=members.join('·\u200b')
+         const name=members.map(c=>STATES[c].name).join(' + ')
+         const prop={...base,members,setId,name,shortName:label}
+         prop.cost=Math.min(400,60+10*Math.round(stopState(prop).ev*.8))
+         props.push(prop)
+         regions[id].push(...members)
+         tiles.push({type:'property',propertyId:prop.id,label,fullName:name})
        }else{
          const p=cityLabels[code]?props.find(x=>x.id===code):props.find(x=>x.state===code&&x.role!=='mayor')||props.find(x=>x.state===code)
          if(!regions[id].includes(p.state))regions[id].push(p.state)

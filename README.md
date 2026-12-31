@@ -6,6 +6,7 @@ A political strategy board game by **Zachary Cortez**. Serve this directory over
 
 ## Choosing a campaign
 
+- **Quick Play** uses 40 stops and one Casual opponent. A single endorsement wins every state listed on its stop. All 538 votes count and the target is 270 with no round limit.
 - **Full Campaign** races to 270. Blitz keeps the same board and target with three starting endorsements and 45 rounds.
 - **Road to the White House** runs eight elections from City Council to re-election. Local campaigns use the national board as a support meter with shorter deadlines and smaller targets. Winning advances the career. Losing allows another run. Funds, allies, past investigations and rival grudges carry forward.
 - **Full Campaign → Advanced** enables eight staff roles, travel upgrades, timed debates, local events, ethics reviews, Election Central and the scenario deck. Choose from eleven formats and nine election years. The 1960 scenario has 537 votes and keeps the game target of 270. The fictional 2028 scenario uses the 2024 allocation.

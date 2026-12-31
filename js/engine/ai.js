@@ -1,3 +1,4 @@
+import {stopState} from '../data/table.js'
 import {random} from "../random.js";
 // Smart AI candidate decision-making (scales by difficulty: casual / competitive / cutthroat)
 
@@ -105,7 +106,7 @@ export function aiChooseGovernor(state, player) {
   const govs = PROPERTIES.filter((p) => p.role === "governor" && !state.ownership[p.id].ownerId && player.cash >= getPurchasePrice(state, player, p.id));
   if (govs.length === 0) return null;
   // The biggest state a single endorsement can win outright
-  const value = (g) => (STATES[g.state].ev / STATES[g.state].propsRequired) * appetite(state, player, g.id);
+  const value = (g) => (stopState(g).ev / STATES[g.state].propsRequired) * appetite(state, player, g.id);
   return govs.sort((a, b) => value(b) - value(a))[0].id;
 }
 
@@ -199,7 +200,7 @@ function spaceValue(state, player, index) {
   if (slot.ownerId === player.id) return ownsFullSet(state, player.id, PROPERTY_MAP[tile.propertyId].setId) ? 40 : 0;
   if (slot.ownerId) return -getFeeFor(state, player, tile.propertyId);
   if (!isOpenTo(state, player, tile.propertyId) || player.cash < getPurchasePrice(state, player, tile.propertyId)) return 0;
-  const { ev, propsRequired } = STATES[PROPERTY_MAP[tile.propertyId].state];
+  const { ev, propsRequired } = stopState(PROPERTY_MAP[tile.propertyId]);
   return (ev / propsRequired) * 12 * appetite(state, player, tile.propertyId) + (leadsRegionWith(state, player, tile.propertyId) ? REGION_BONUS : 0);
 }
 

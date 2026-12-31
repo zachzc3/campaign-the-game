@@ -1,4 +1,4 @@
-import {votes} from '../data/table.js'
+import {stopState} from '../data/table.js'
 import { STATES } from "../data/states.js";
 import { getStateProperties } from "../data/properties.js";
 import { calculatePlayerEV, getStateControl } from "./state.js";
@@ -35,8 +35,8 @@ export function forecast(state, player, prop) {
   const ownership = {...state.ownership, [prop.id]: {ownerId: player.id}};
   const winner = getStateControl({...state, ownership}, prop.state);
   const open = getStateProperties(prop.state).filter(p => !ownership[p.id].ownerId).length;
-  if (winner === player.id && getStateControl(state, prop.state) === player.id) return "No new EV · you already win " + STATES[prop.state].name + " (" + votes(state,prop.state) + " EV)";
-  if (winner === player.id) return "+" + votes(state,prop.state) + " EV now";
+  if (winner === player.id && getStateControl(state, prop.state) === player.id) return "No new EV · you already win " + stopState(prop).name + " (" + stopState(prop).ev + " EV)";
+  if (winner === player.id) return "+" + stopState(prop).ev + " EV now";
   if (state.options.tabletop && getStateProperties(prop.state).length > 1 && (!winner || winner === "mixed")) return "0 EV now · hold 2 of 3 offices to win all " + STATES[prop.state].ev + " EV";
   return "0 EV now · " + (open ? open + " open after purchase · " + STATES[prop.state].ev + " EV once filled · " + (state.options.tabletop?"2 of 3 offices wins, governor breaks a 3-way split":state.options.swingStates?"most offices wins":"own all offices") :
     winner === "mixed" ? "split state" : "a rival wins this state");
@@ -49,11 +49,11 @@ export function pathToWin(state, player) {
   const options = Object.values(STATES).flatMap(st => {
     const props = getStateProperties(st.code);
     const open = props.filter(p => !state.ownership[p.id].ownerId);
-    if (!open.length) return [];
+    if (!open.length || open[0].state !== st.code) return [];
     const ownership = {...state.ownership};
     for (const p of open) ownership[p.id] = {ownerId:player.id};
     if (getStateControl({...state,ownership}, st.code) !== player.id) return [];
-    return [{...st,ev:votes(state,st.code), count:open.length}];
+    return [{...stopState(open[0]), count:open.length}];
   }).sort((a,b) => b.ev/b.count - a.ev/a.count);
   for (const st of options) {
     if (total >= needed) break;

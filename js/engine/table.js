@@ -1,4 +1,4 @@
-import {faces,ladder,votes,wrap,costOfFlight,SIDE} from '../data/table.js'
+import {faces,ladder,stopState,wrap,costOfFlight,SIDE} from '../data/table.js'
 import {BOARD_TILES} from '../data/board.js'
 import {PROPERTY_MAP,PROPERTIES} from '../data/properties.js'
 import {STATES} from '../data/states.js'
@@ -83,7 +83,7 @@ export function targetValue(s,p,i){
  if(tile.type!=='property')return tile.corner==='donor'?s.donorBallPot/20:1
  const slot=s.ownership[tile.propertyId]
  if(slot.ownerId)return slot.ownerId===p.id?0:-5
- return votes(s,PROPERTY_MAP[tile.propertyId].state)
+ return stopState(PROPERTY_MAP[tile.propertyId]).ev
 }
 export const SIDE_NAMES=['Northeast','South','Midwest','West']
 // The region a route enters after a corner

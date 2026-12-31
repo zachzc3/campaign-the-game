@@ -168,5 +168,5 @@ export function getSetProperties(setId) {
 }
 
 export function getStateProperties(stateCode) {
-  return PROPERTIES.filter((prop) => prop.state === stateCode);
+  return PROPERTIES.filter((prop) => prop.state === stateCode || prop.members?.includes(stateCode));
 }

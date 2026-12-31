@@ -1,3 +1,4 @@
+import {stopState} from '../data/table.js'
 import {gold,tableBoard,hand} from './table.js'
 import {ladder,votes} from '../data/table.js'
 import {formats,races} from '../engine/advanced.js'
@@ -277,7 +278,7 @@ function describeLanding(state, player, index) {
   const tile = BOARD_TILES[index];
   if (tile.type !== "property") return "";
   const prop = PROPERTY_MAP[tile.propertyId];
-  const st = STATES[prop.state];
+  const st = stopState(prop);
   const set = PROPERTY_SETS[prop.setId];
   const setProps = getSetProperties(prop.setId);
   const ownedInSet = setProps.filter((p) => state.ownership[p.id].ownerId === player.id).length;
@@ -814,9 +815,9 @@ export function renderGameShell(state, uiState = {}) {
       const pips = slot.hasHQ ? "★" : slot.centers > 0 ? "▪".repeat(slot.centers) : "";
       inner = `
         <div class="tile-bar" style="background:${set.color}"></div>
-        <div class="tile-icon" title="${STATES[prop.state].name}"><svg width="17" height="15" viewBox="0 0 24 20" fill="currentColor"><path d="${prop.role==='governor'?'M1 6L12 0L23 6V8H1ZM3 9H6V16H3ZM10 9H14V16H10ZM18 9H21V16H18ZM1 17H23V20H1Z':'M1 20V9H7V20ZM9 20V2H15V20ZM17 20V6H23V20Z'}"/></svg></div>
-        <div class="tile-label">${STATES[prop.state].propsRequired === 1 ? prop.state : prop.shortName}</div>
-        <div class="tile-ev">${STATES[prop.state].ev}<small> EV</small></div>
+        <div class="tile-icon" title="${stopState(prop).name}"><svg width="17" height="15" viewBox="0 0 24 20" fill="currentColor"><path d="${prop.role==='governor'?'M1 6L12 0L23 6V8H1ZM3 9H6V16H3ZM10 9H14V16H10ZM18 9H21V16H18ZM1 17H23V20H1Z':'M1 20V9H7V20ZM9 20V2H15V20ZM17 20V6H23V20Z'}"/></svg></div>
+        <div class="tile-label">${stopState(prop).propsRequired === 1 ? prop.state : prop.shortName}</div>
+        <div class="tile-ev">${stopState(prop).ev}<small> EV</small></div>
         ${slot.militaryBase ? `<div class="tile-base" title="Military Base (+10% rent)">🎖</div>` : ""}
         ${pips ? `<div class="tile-pips" style="color:${owner ? owner.color : "#111"}" title="${slot.hasHQ ? "Campaign HQ" : `${slot.centers} Center(s)`}">${pips}</div>` : ""}
         ${homeOf ? `<div class="tile-home" title="Home state of ${escapeHtml(homeOf.name)}">🏠</div>` : ""}
@@ -964,7 +965,7 @@ export function renderGameShell(state, uiState = {}) {
           <span style="font-size:22px">🗳️</span>
           <div>
             <div class="brand-title">Campaign: The Game</div>
-            <div class="brand-sub">${state.options.era||state.options.year||2016} • The Race to ${state.targetEV} EV • ${state.options.career?races[state.options.career.stage]:state.options.advanced?formats[state.options.format||"classic"][0]:state.options.mode==="blitz"?"Blitz":"Standard"}</div>
+            <div class="brand-sub">${state.options.era||state.options.year||2016} • The Race to ${state.targetEV} EV • ${state.options.compact?"Quick Play":state.options.career?races[state.options.career.stage]:state.options.advanced?formats[state.options.format||"classic"][0]:state.options.mode==="blitz"?"Blitz":"Standard"}</div>
           </div>
         </div>
         <div class="topbar-stats">
@@ -1161,7 +1162,7 @@ export function renderSetInspector(state, setId) {
     .map((prop) => {
       const slot = state.ownership[prop.id];
       const owner = slot.ownerId ? getPlayerById(state, slot.ownerId) : null;
-      const st = STATES[prop.state];
+      const st = stopState(prop);
       return `
         <div class="prop-item" style="--set-color:${set.color}">
           <strong>${prop.name}</strong>
@@ -1184,7 +1185,7 @@ export function renderSetInspector(state, setId) {
 export function renderDeedCard(state, propertyId) {
   const prop = PROPERTY_MAP[propertyId];
   const set = PROPERTY_SETS[prop.setId];
-  const st = STATES[prop.state];
+  const st = stopState(prop);
   const slot = state.ownership[propertyId];
   const owner = slot.ownerId ? getPlayerById(state, slot.ownerId) : null;
   const story = getStoryIn(state, prop.state);
@@ -1342,20 +1343,20 @@ export function renderGoalDone(goalId) {
 
 // Home state reveal plus the starting offers, shown before turn 1
 export function renderHomeBody(state, player, offers) {
-  const home = STATES[player.homeState];
+  const home = state.options.compact ? stopState(getStateProperties(player.homeState)[0]) : STATES[player.homeState];
   const region = REGIONS[player.homeRegion].name;
   const extra = offers.length - 3;
   const picked = state.options.gradual && offers.some(id => state.ownership[id].ownerId === player.id);
   const cards = offers
     .map((id) => {
       const prop = PROPERTY_MAP[id];
-      const st = STATES[prop.state];
+      const st = stopState(prop);
       const mine = state.ownership[id].ownerId === player.id;
       const price = getPurchasePrice(state, player, id);
       return `
         <div class="prop-item" style="--set-color:${PROPERTY_SETS[prop.setId].color}">
           <strong>${prop.name}</strong>
-          <span>${st.name}: <strong>${st.ev} EV</strong>${st.propsRequired > 1 ? ` · ${getStateProperties(prop.state).filter(x=>state.ownership[x.id].ownerId===player.id).length}/${st.propsRequired} held` : ""}</span>
+          <span>${prop.members ? "" : st.name+": "}<strong>${st.ev} EV</strong>${st.propsRequired > 1 ? ` · ${getStateProperties(prop.state).filter(x=>state.ownership[x.id].ownerId===player.id).length}/${st.propsRequired} held` : ""}</span>
           <span style="color:var(--muted)">${PROPERTY_SETS[prop.setId].name} • Charge ${formatMoney(prop.rents[0])}</span>
           <b>${mine ? "" : forecast(state,player,prop)+(player.cash>=price?" · "+formatMoney(player.cash-price)+" left":"")}</b>
           <button class="btn btn-sm btn-emerald" data-offer="${id}" ${picked || mine || player.cash < price ? "disabled" : ""}>${mine ? "✓ Yours" : picked ? "Passed" : `Buy for ${formatMoney(price)}`}</button>
@@ -1369,13 +1370,13 @@ export function renderHomeBody(state, player, offers) {
     : "";
   return `
     <div class="home-reveal" style="--p-color:${player.color}">
-      <div class="home-label">Your home state</div>
+      <div class="home-label">Your home ${state.options.compact?"stop":"state"}</div>
       <div class="home-name">🏠 ${home.name}</div>
       <div><strong>${home.ev} EV</strong>, yours for free. You start on its space.</div>
     </div>
-    <p style="font-size:13.5px">${!player.firstLap ? "Nationwide campaigning is open." : state.options.mode === "blitz" ? `Buy in ${region} until round 4 or your first lap ends, whichever comes first.` : `<strong>Your first lap:</strong> you can only buy endorsements in the <strong>${region}</strong>. Get back around to ${home.name} and the whole country opens up.`}</p>
+    <p style="font-size:13.5px">${state.options.compact ? "Win every state on a shared stop together. First to 270 wins, with no round limit." : !player.firstLap ? "Nationwide campaigning is open." : state.options.mode === "blitz" ? `Buy in ${region} until round 4 or your first lap ends, whichever comes first.` : `<strong>Your first lap:</strong> you can only buy endorsements in the <strong>${region}</strong>. Get back around to ${home.name} and the whole country opens up.`}</p>
     <h4 style="margin:12px 0 6px">Your starting offers${extra > 0 ? ` (${extra} extra from your ${player.careerName} career)` : ""}</h4>
-    <p style="margin:0 0 8px;font-size:12.5px;color:var(--muted)">${state.options.gradual ? (picked ? 'Opening choice made. Continue to the board.' : 'Choose one endorsement or save your cash. Two offices win a three-office state.') : 'Buy any you like, from any region.'} You have ${formatMoney(player.cash)}.</p>
+    <p style="margin:0 0 8px;font-size:12.5px;color:var(--muted)">${state.options.gradual ? (picked ? 'Opening choice made. Continue to the board.' : 'Choose one endorsement or save your cash.') : 'Buy any you like, from any region.'} You have ${formatMoney(player.cash)}.</p>
     <div class="list-grid ${offers.length === 4 || offers.length === 2 ? "cols-2" : ""}">${cards}</div>
     ${field}`;
 }
@@ -1467,7 +1468,7 @@ export function renderContestResult(state, r) {
   const attacker = getPlayerById(state, r.attackerId);
   const defender = getPlayerById(state, r.defenderId);
   const prop = PROPERTY_MAP[r.propertyId];
-  const st = STATES[prop.state];
+  const st = stopState(prop);
   const stateWinner = r.stateWinnerId ? getPlayerById(state, r.stateWinnerId) : null;
   return `
     <div class="contest-sides">
@@ -1495,7 +1496,7 @@ export function renderMyPropertiesBody(state, player) {
       return `
         <div class="prop-item" style="--set-color:${set.color}">
           <strong>${prop.name}</strong>
-          <span style="color:var(--muted)">${set.name} • ${STATES[prop.state].name} (${STATES[prop.state].ev} EV)</span>
+          <span style="color:var(--muted)">${set.name} • ${stopState(prop).name} (${stopState(prop).ev} EV)</span>
           <span>Charge: <strong>${slot.mortgaged ? "$0 (Mortgaged)" : formatMoney(getPropertyRent(state, prop.id))}</strong></span>
           <span>${slot.hasHQ ? "🏢 HQ" : `${slot.centers}/4 Centers`}${slot.militaryBase ? " • 🎖 Base" : ""}</span>
           ${

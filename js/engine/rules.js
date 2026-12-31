@@ -1,3 +1,4 @@
+import {stopState} from '../data/table.js'
 import {tableLanding} from './table.js'
 import {votes} from '../data/table.js'
 import {payroll} from './advanced.js'
@@ -160,7 +161,7 @@ export function buyProperty(state, playerId, propertyId, customPrice = null) {
   const detail = getStateControlDetail(state, prop.state);
   addLog(state, `🏛️ ${player.name} ${verb(player, "secures", "secure")} ${prop.name} for ${formatMoney(price)}.`, "property");
   if (gainedEV > 0) {
-    const st = STATES[prop.state];
+    const st = stopState(prop);
     if (player.stats) player.stats.statesCaptured += 1;
     state.lastCapturedState = {
       code: prop.state,
@@ -584,7 +585,7 @@ export function resolveLanding(state, player) {
     const rent = getFeeFor(state, player, tile.propertyId);
     if (!rent) {
       const why = isMateHome(player, prop.state)
-        ? `${STATES[prop.state].name} is your running mate's home state, so you never pay fees there.`
+        ? `${stopState(prop).name} is your running mate's home state, so you never pay fees there.`
         : "Nobody is paying campaign fees here while the news lasts.";
       return { kind: "info", title: `${prop.name}: No Fee`, text: `${owner.name} holds this endorsement. ${why}` };
     }
