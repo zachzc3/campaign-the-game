@@ -367,6 +367,17 @@ export function getStateControlDetail(state, stateCode) {
     const byTiebreaker = ranked.length > 1 && rawCounts[winnerId] === rawCounts[ranked[1]];
     return { ownerId: winnerId, byTiebreaker };
   }
+  // Super Tuesday: a state stays with the campaign that won it while the dropped-out office sits empty,
+  // as long as nobody holds more offices there. Buying the reopened office (a majority) still takes it.
+  const keeper = state.stKeepers?.[stateCode];
+  if (keeper && owners.has(keeper)) {
+    const held = {};
+    for (const p of props) {
+      const oid = state.ownership[p.id].ownerId;
+      if (oid) held[oid] = (held[oid] || 0) + 1;
+    }
+    if (Object.keys(held).every((id) => held[id] <= held[keeper])) return { ownerId: keeper, byTiebreaker: true };
+  }
   return { ownerId: "mixed", byTiebreaker: false };
 }
 

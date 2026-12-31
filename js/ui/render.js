@@ -233,7 +233,7 @@ export function renderRegionBody(state, regionId) {
 export function renderDebateBidBody(state, player) {
   const max = getMaxDebateBid(player);
   const rivals = state.players
-    .filter((p) => p.id !== player.id)
+    .filter((p) => p.id !== player.id && !p.out)
     .map((p) => `<div class="region-row"><b style="color:${p.color}">${p.careerIcon} ${escapeHtml(p.name)}</b><span>${formatMoney(p.cash)} cash, ${p.approval >= 0 ? "+" : ""}${p.approval} approval</span></div>`)
     .join("");
   return `
@@ -784,7 +784,7 @@ export function renderGameShell(state, uiState = {}) {
   const lapViewer = !current.isAI ? current : state.players.find((p) => !p.isAI);
 
   const tiles = state.options.tabletop?[]:BOARD_TILES.map((tile, idx) => {
-    const tokens = state.players.filter((p) => p.position === idx);
+    const tokens = state.players.filter((p) => p.position === idx && !p.out);
     const isActivePos = current.position === idx;
 
     let extraClass = tile.type;
@@ -1201,7 +1201,7 @@ export function renderDeedCard(state, propertyId) {
         <div class="deed-row"><span>Campaign HQ</span><strong>${formatMoney(prop.rents[5])}</strong></div>
         <div class="deed-footer-meta">
           <div class="deed-meta-line">
-            <span>${state.options.tabletop?"🗺️ <strong>"+st.ev+" EV</strong> · "+(st.propsRequired>1?"most offices wins all":"winner takes all"):`🗺️ <strong>${st.ev} EV</strong> (${st.propsRequired === 1 ? "1 tile wins state" : `${st.propsRequired} tiles in ${st.name}`})`}</span>
+            <span>${state.options.tabletop?"🗺️ <strong>"+st.ev+" EV</strong> · "+(st.propsRequired>1?"2 of 3 offices wins all":"winner takes all"):`🗺️ <strong>${st.ev} EV</strong> (${st.propsRequired === 1 ? "1 tile wins state" : `${st.propsRequired} tiles in ${st.name}`})`}</span>
             <span>Center ${formatMoney(prop.centerCost)} • HQ ${formatMoney(prop.hqCost)}</span>
           </div>
           <div class="deed-meta-line" style="color:var(--muted);font-size:11.5px">

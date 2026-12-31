@@ -35,9 +35,10 @@ export function forecast(state, player, prop) {
   const ownership = {...state.ownership, [prop.id]: {ownerId: player.id}};
   const winner = getStateControl({...state, ownership}, prop.state);
   const open = getStateProperties(prop.state).filter(p => !ownership[p.id].ownerId).length;
+  if (winner === player.id && getStateControl(state, prop.state) === player.id) return "No new EV · you already win " + STATES[prop.state].name + " (" + votes(state,prop.state) + " EV)";
   if (winner === player.id) return "+" + votes(state,prop.state) + " EV now";
   if (state.options.tabletop && getStateProperties(prop.state).length > 1 && (!winner || winner === "mixed")) return "0 EV now · hold 2 of 3 offices to win all " + STATES[prop.state].ev + " EV";
-  return "0 EV now · " + (open ? open + " open after purchase · " + STATES[prop.state].ev + " EV once filled · " + (state.options.tabletop?"most offices wins, governor breaks ties":state.options.swingStates?"most offices wins":"own all offices") :
+  return "0 EV now · " + (open ? open + " open after purchase · " + STATES[prop.state].ev + " EV once filled · " + (state.options.tabletop?"2 of 3 offices wins, governor breaks a 3-way split":state.options.swingStates?"most offices wins":"own all offices") :
     winner === "mixed" ? "split state" : "a rival wins this state");
 }
 

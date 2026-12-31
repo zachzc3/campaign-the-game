@@ -866,7 +866,10 @@ function getTileHelp(tile) {
 // ==================== FORKS ====================
 // Ask for a route if this roll passes a fork with a real choice, then carry on
 function withRoute(player, steps, onReady) {
-  if(gameState.options.tabletop)return junction(gameState,player,steps,showModal,()=>onReady());
+  if(gameState.options.tabletop){
+    if(player.tripPicked){delete player.tripPicked;return onReady();}
+    return junction(gameState,player,steps,showModal,()=>onReady());
+  }
   const fork = forkAhead(player, steps);
   if (!fork) return onReady();
   const options = getRouteOptions(player, fork);
@@ -2842,6 +2845,8 @@ function chooseTravel(player, sum, move) {
       disabled:player.cash < cost, onClick:()=>{
         player.cash -= cost;
         if (cost) addLog(gameState, player.name + " • Charter to move " + steps + " stops (−$50M)");
+        // The trip already named where this move ends, so the corner doesn't ask for a route again
+        if (gameState.options.tabletop) player.tripPicked = true;
         move(steps);
       }};
   });
