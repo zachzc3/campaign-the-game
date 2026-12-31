@@ -23,6 +23,7 @@ export const QUICK_OPTIONS = {
   startingPropsPerPlayer: 0, // three random starters can hand someone the race by round 7
   electionRound: 20,
   runningMates: false,
+  aiDifficulty: "casual",
   gradual: true, // actions arrive over the first four rounds, see opening.js
   speed: "fast",
 };

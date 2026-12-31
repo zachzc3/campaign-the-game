@@ -164,7 +164,7 @@ function menu(){
   const button=(id,fn)=>appEl.querySelector('#'+id)?.addEventListener('click',fn);
   button('resume',()=>{renderSetup();document.querySelector('#btn-resume-save')?.click()});
   button('custom',()=>{if(setupOptions.career||setupOptions.series||setupOptions.quick)setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};renderSetup()});
-  button('quick',()=>quick(false));
+  button('quick',quick);
   button('learn',()=>lesson(0));
   button('online',async()=>{
     const {lobby}=await import('./room.js');
@@ -192,9 +192,9 @@ function careerMenu(c){
   [{label:'Start a new career',onClick:()=>careerMenu({stage:0,allies:0,scandals:0,reserve:0,rivals:{},history:[]})}]:
   [{label:'Build trust · +1 ally',cls:'btn-primary',onClick:()=>play('allies')},{label:'Take donor cash · +$150M, +1 scandal',onClick:()=>play('cash')}]});
 }
-function quick(guided){
+function quick(){
   setupPlayers=[{name:'You',isAI:false,careerId:'senator'},newBot('tech_mogul'),newBot('military_leader')];
-  setupOptions={...DEFAULT_OPTIONS,...QUICK_OPTIONS,quick:true,guidedHints:true,aiDifficulty:guided?'casual':'competitive'};
+  setupOptions={...DEFAULT_OPTIONS,...QUICK_OPTIONS,quick:true,guidedHints:true};
   startGame();
 }
 function lesson(i){
@@ -206,7 +206,7 @@ function lesson(i){
     return quiz();
   }
   showModal({title:'Training · '+(i+1)+' / '+lessons.length,body:`<progress value="${i+1}" max="5"></progress><h2>${title}</h2><p>${text}</p>`,
-    buttons:[{label,cls:'btn-primary',onClick:()=>i===4?quick(true):lesson(i+1)}]});
+    buttons:[{label,cls:'btn-primary',onClick:()=>i===4?quick():lesson(i+1)}]});
 }
 
 function bindKeyboardShortcuts() {
