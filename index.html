@@ -17,14 +17,33 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230f1d36'/><text x='16' y='22' font-family='Georgia,serif' font-size='15' font-weight='800' text-anchor='middle' fill='%23fde68a'>Cg</text></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   <link rel="stylesheet" href="css/styles.css?v=51" />
-<script defer src="/projects.js" data-project="Cg"></script>
+
 </head>
 <body>
   <div id="toast-container" aria-live="polite"></div>
-  <div id="app"></div>
+  <div id="app">
+    <div id="startup" style="padding:15vh 1rem;text-align:center;background:#0f1d36;color:#fff">
+      <h1>Campaign: The Game</h1>
+      <p role="status">Loading the campaign…</p>
+      <button hidden onclick="location.reload()">Try again</button>
+      <noscript>Please enable JavaScript to play.</noscript>
+    </div>
+  </div>
   <div id="modal-root"></div>
-  <script type="module" src="js/main.js?d=51"></script>
+  <script>
+    const startup = document.getElementById('startup');
+    function showRetry(message) {
+      startup.querySelector('p').textContent = message;
+      startup.querySelector('button').hidden = false;
+    }
+    const slowLoad = setTimeout(() => showRetry('Still loading… You can wait or try again.'), 12000);
+    import('./js/main.js?d=52').catch(error => {
+      console.error('Campaign failed to start', error);
+      showRetry('The game could not load. Check your connection and try again.');
+    }).finally(() => clearTimeout(slowLoad));
+  </script>
+  <script async src="/projects.js" data-project="Cg"></script>
 </body>
 </html>
