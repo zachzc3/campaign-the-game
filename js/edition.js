@@ -21,10 +21,9 @@ export function cover(saved){
     <h1>Campaign<span>The Game</span></h1>
     <p>Win endorsements. Flip states. Take the White House.</p>
     ${saved?'<button id="resume">Continue campaign →</button>':''}
-    <button id="quick">Quick Play →<em>First to 180 votes · 20 rounds</em></button>
     <button id="custom">Full Campaign · 270 votes<em>Custom rules · Advanced adds staff and polls</em></button>
     <div class="play-pair"><button id="online">Online · Beta</button><button id="learn">Learn to Play</button></div>
-    <button id="daily">Daily Challenge<em>Shared Quick Play draw · resets at 00:00 UTC</em></button>
+    <button id="daily">Daily Challenge<em>Race to 270 · resets at 00:00 UTC</em></button>
     <footer><button id="career">Road to the White House</button> · <button id="records">Presidential Library</button></footer><div id="settings4"><button id="music4">♫ Music</button><button id="theme4">Change theme</button><button id="style4">Candidate studio</button></div>
     </section><aside><svg aria-hidden="true" viewBox="0 0 976 595">${Object.entries(STATE_PATHS).map(([k,d],i)=>`<path d="${d}" style="--delay:${i*.09}s"/>`).join('')}</svg>
     <small>50 STATES &amp; D.C. &nbsp; ★ &nbsp; 538 ELECTORAL VOTES</small></aside></main>`
@@ -34,7 +33,7 @@ export const lessons=[
  ['Win a state','You land in Maryland. Its only endorsement costs $110M and wins all 10 votes in 2016.','Buy Maryland →'],
  ['Big states','Florida has three endorsements: the governor and the mayors of Miami and Orlando. Hold two of them and all 29 votes are yours. Every state is winner-take-all.','Inspect a rival stop →'],
  ['Pay a charge','Landing on a rival’s office costs cash. A Protest can cancel the charge. Complete a color set to build centers and raise charges.','Reach a debate →'],
- ['Face the voters','Bid campaign funds in debates to boost approval. The whole country is open from turn one. This first campaign is a short one: reach 180 votes, or lead when the polls close after round 20. Full campaigns race to 270.','Start guided campaign →']
+ ['Face the voters','Bid campaign funds in debates to boost approval. The whole country is open from turn one. Reach 270 electoral votes or lead after round 60.','Start guided campaign →']
 ]
 export function portrait(p,x){
   const i=['brawler','showstopper','dealmaker','hometown','builder','bigshot'].indexOf(x.id)

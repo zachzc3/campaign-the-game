@@ -6,9 +6,9 @@ A political strategy board game by **Zachary Cortez**. Serve this directory over
 
 ## Choosing a campaign
 
-- **Quick Play** starts a short three-candidate race against Casual rivals, who take one starting offer and pass on about a third of what they could buy: first to 180 votes, or the leader after 20 rounds. Super Tuesday and running mates are off. Actions arrive over the first four rounds, for rivals too: Campaign HQ and trades in round 2, secret goals and travel options in round 3, contests in round 4. Choose Full Campaign for the full race to 270.
+- **Full Campaign** races to 270. Blitz keeps the same board and target with three starting endorsements and 45 rounds.
 - **Road to the White House** runs eight elections from City Council to re-election. Local campaigns use the national board as a support meter with shorter deadlines and smaller targets. Winning advances the career. Losing allows another run. Funds, allies, past investigations and rival grudges carry forward.
-- **Full Campaign → Advanced** enables eight staff roles, travel upgrades, timed debates, local events, ethics reviews, Election Central and the scenario deck. Choose from eleven formats and nine election years. The 1960 scenario has 537 votes and a majority of 269. The fictional 2028 scenario uses the 2024 allocation.
+- **Full Campaign → Advanced** enables eight staff roles, travel upgrades, timed debates, local events, ethics reviews, Election Central and the scenario deck. Choose from eleven formats and nine election years. The 1960 scenario has 537 votes and keeps the game target of 270. The fictional 2028 scenario uses the 2024 allocation.
 - **Candidate studio** saves a portrait, campaign button and slogan for the first human candidate. Music is optional.
 - **Presidential Library** stores up to 80 election maps, local rankings, achievements and the last completed series. Download a result as an SVG. Saves and the library are specific to the browser and site. Switching between a hosted copy and the standalone file creates separate records.
 
@@ -36,7 +36,7 @@ node tests/casual.mjs
 ```
 
 ## How to Win
-Secure **270 Electoral Votes** out of 538 across all 50 U.S. states and Washington D.C. Even if you finish with \$1 left, hitting 270 wins the Presidency immediately. Blitz games race to 180.
+Secure **270 Electoral Votes** out of 538 across all 50 U.S. states and Washington D.C. Even if you finish with \$1 left, hitting 270 wins the Presidency immediately.
 
 If nobody gets there, **Election Day** ends the race after a set number of rounds (60 in Standard, 45 in Blitz, adjustable at setup) and the most Electoral Votes wins.
 
@@ -73,7 +73,7 @@ Then open `http://localhost:8000` in your browser.
 
 ## Tabletop 5.1
 
-Daily Challenge uses Quick Play with a seed based on the UTC date. Each Quick Play candidate can buy one opening offer. Tabletop deals offer distinct states with a mid-sized state and a multi-office state when available. Route previews use conditions before movement.
+Daily Challenge uses the guided campaign with a seed based on the UTC date. Each candidate can buy one opening offer. Tabletop deals offer distinct states with a mid-sized state and a multi-office state when available. Route previews use conditions before movement.
 
 Holding three states in a region grants +1 on contest rolls there. Campaign HQ offers attack ads against one rival for $75M, adding +2 to your contest roll against them that turn. Advanced tabletop campaigns unlock training at three and six held states. Spend an HQ action on a permanent 5% endorsement discount or $40M more per payday. Choose the same track twice to double the benefit.
 

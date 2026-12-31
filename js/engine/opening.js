@@ -1,4 +1,4 @@
-// A gentler opening for Quick Play: actions arrive over the first few rounds.
+// A gentler opening for Guided play: actions arrive over the first few rounds.
 // Bots follow the same schedule, so nobody gets a head start.
 
 const UNLOCK_ROUND = { hq: 2, trade: 2, goals: 3, travel: 3, contests: 4 };

@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import {createGameState,DEFAULT_OPTIONS,QUICK_OPTIONS} from '../js/engine/state.js'
+import {createGameState,DEFAULT_OPTIONS,GUIDED_OPTIONS} from '../js/engine/state.js'
 import {aiBuyStartingOffers,aiShouldBuyProperty} from '../js/engine/ai.js'
 const seats=[{name:'You',careerId:'senator'},{careerId:'tech_mogul',isAI:true,personalityId:'builder'},{careerId:'military_leader',isAI:true,personalityId:'brawler'}]
-const game=aiDifficulty=>createGameState(seats,{...DEFAULT_OPTIONS,...QUICK_OPTIONS,tabletop:true,homeStart:false,aiDifficulty})
-assert.equal(QUICK_OPTIONS.aiDifficulty,'casual')
+const game=aiDifficulty=>createGameState(seats,{...DEFAULT_OPTIONS,...GUIDED_OPTIONS,tabletop:true,homeStart:false,aiDifficulty})
+assert.equal(GUIDED_OPTIONS.aiDifficulty,'casual')
 const states=['ak_gov','nd_gov','wy_gov']
 const owned=(s,p)=>Object.values(s.ownership).filter(x=>x.ownerId===p.id).length
 const rate=level=>{

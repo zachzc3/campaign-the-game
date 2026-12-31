@@ -3005,7 +3005,7 @@ button:disabled {
 .seal{margin:0 auto 16px;width:64px;height:64px;border:4px double;border-radius:50%;color:#eec97a;font:34px/55px Georgia;box-shadow:0 0 0 4px #edcb8233}
 .cover button,#motion{background:#132747;color:#fff;border:1px solid #506482;border-radius:8px;cursor:pointer}
 .cover button{font:700 15px Inter,sans-serif;padding:16px;width:94%;margin:5px auto}
-.cover #quick,.cover #resume{background:#f3ce7b;color:#142039}
+.cover #custom,.cover #resume{background:#f3ce7b;color:#142039}
 .cover button:hover,#motion:hover{border-color:white;filter:brightness(1.15)}
 .cover footer button{width:auto;background:none;border:none;font-size:13px;color:#ebd195}
 .cover svg{width:100%;filter:drop-shadow(0 16px 24px #0004);margin-bottom:30px}
@@ -3168,10 +3168,10 @@ button:disabled {
 .player-card.out{opacity:.6}
 .player-card.out .pc-stats,.player-card.out .pc-badges{display:none}
 
-/* Quick Play length, under the button label */
+
 .opening-tip{margin-bottom:8px}
 .quick-actions>:only-child{grid-column:1/-1}
-.cover #quick em{display:block;font:600 12px Inter,sans-serif;margin-top:3px;opacity:.8}
+.cover #custom em{display:block;font:600 12px Inter,sans-serif;margin-top:3px;opacity:.8}
 
 /* Phone map: the map is about 360px wide, so drop the vote counts and enlarge the state codes */
 @media(max-width:820px){

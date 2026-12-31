@@ -72,7 +72,7 @@ export function swapGoal(state, player) {
   return { ok: true };
 }
 
-// Quick Play hands out the first goals a few rounds in. Bots choose now; humans pick from their offers.
+// Guided play hands out the first goals a few rounds in. Bots choose now; humans pick from their offers.
 export function dealOpeningGoals(state) {
   if (!state.options?.gradual || state.round !== GOALS_ROUND) return;
   for (const player of state.players) {

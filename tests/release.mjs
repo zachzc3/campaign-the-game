@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import {useStream} from '../js/random.js'
-import {createGameState, DEFAULT_OPTIONS, QUICK_OPTIONS, drawStartingOffers, getPurchasePrice, getNetworkingIncome} from '../js/engine/state.js'
+import {createGameState, DEFAULT_OPTIONS, GUIDED_OPTIONS, drawStartingOffers, getPurchasePrice, getNetworkingIncome} from '../js/engine/state.js'
 import {getContestBonuses} from '../js/engine/contest.js'
 import {PROPERTY_MAP, getStateProperties} from '../js/data/properties.js'
 import {STATES} from '../js/data/states.js'
 
 function deal(seed){
-  const options={...DEFAULT_OPTIONS,...QUICK_OPTIONS,tabletop:true,seed}
+  const options={...DEFAULT_OPTIONS,...GUIDED_OPTIONS,tabletop:true,seed}
   useStream(options)
   const state=createGameState([{careerId:'senator'},{careerId:'tech_mogul'},{careerId:'military_leader'}],options)
   const offers=drawStartingOffers(state,4)

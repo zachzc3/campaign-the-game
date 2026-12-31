@@ -20,8 +20,7 @@ import { MATE_HOME_BONUS, MATE_MAP, NETWORKING_INCOME, NETWORKING_UPGRADE_COST, 
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS } from "./data/cards.js";
 import {
   DEFAULT_OPTIONS,
-  BLITZ_TARGET,
-  QUICK_OPTIONS,
+  GUIDED_OPTIONS,
   REGION_BONUS,
   addLog,
   clearSavedGame,
@@ -165,9 +164,8 @@ function menu(){
   appEl.innerHTML=cover(hasSavedGame());
   const button=(id,fn)=>appEl.querySelector('#'+id)?.addEventListener('click',fn);
   button('resume',()=>{renderSetup();document.querySelector('#btn-resume-save')?.click()});
-  button('custom',()=>{if(setupOptions.career||setupOptions.series||setupOptions.quick)setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};renderSetup()});
-  button('quick',()=>quick());
-  button('daily',()=>quick('daily-'+new Date().toISOString().slice(0,10)));
+  button('custom',()=>{if(setupOptions.career||setupOptions.series||setupOptions.guided)setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};renderSetup()});
+  button('daily',()=>guidedCampaign('daily-'+new Date().toISOString().slice(0,10)));
   button('learn',()=>lesson(0));
   button('online',async()=>{
     const {lobby}=await import('./room.js');
@@ -195,9 +193,9 @@ function careerMenu(c){
   [{label:'Start a new career',onClick:()=>careerMenu({stage:0,allies:0,scandals:0,reserve:0,rivals:{},history:[]})}]:
   [{label:'Build trust · +1 ally',cls:'btn-primary',onClick:()=>play('allies')},{label:'Take donor cash · +$150M, +1 scandal',onClick:()=>play('cash')}]});
 }
-function quick(seed=''){
+function guidedCampaign(seed=''){
   setupPlayers=[{name:'You',isAI:false,careerId:'senator'},newBot('tech_mogul'),newBot('military_leader')];
-  setupOptions={...DEFAULT_OPTIONS,...QUICK_OPTIONS,seed,quick:true,guidedHints:true};
+  setupOptions={...DEFAULT_OPTIONS,...GUIDED_OPTIONS,seed,guided:true,guidedHints:true};
   startGame();
 }
 function lesson(i){
@@ -209,7 +207,7 @@ function lesson(i){
     return quiz();
   }
   showModal({title:'Training · '+(i+1)+' / '+lessons.length,body:`<progress value="${i+1}" max="5"></progress><h2>${title}</h2><p>${text}</p>`,
-    buttons:[{label,cls:'btn-primary',onClick:()=>i===4?quick():lesson(i+1)}]});
+    buttons:[{label,cls:'btn-primary',onClick:()=>i===4?guidedCampaign():lesson(i+1)}]});
 }
 
 function bindKeyboardShortcuts() {
@@ -345,7 +343,7 @@ function renderSetup() {
         setupOptions = {
           ...DEFAULT_OPTIONS,
           mode: "blitz",
-          targetEV: BLITZ_TARGET,
+          targetEV: 270,
           startingPropsPerPlayer: 3,
           electionRound: 45,
           speed: "fast",
@@ -419,7 +417,7 @@ function renderSetup() {
     uiState.activePreset = "";
     setupOptions.openNation = false;
     setupOptions.mode = e.target.value;
-    setupOptions.targetEV = e.target.value === "blitz" ? BLITZ_TARGET : 270;
+    setupOptions.targetEV = 270;
     setupOptions.startingPropsPerPlayer = e.target.value === "blitz" ? 3 : 0;
     setupOptions.electionRound = e.target.value === "blitz" ? 45 : 60;
     renderSetup();
@@ -493,7 +491,6 @@ function startGame() {
   if(options.advanced){
     options.era??=2016;
     options.year=({2020:2016,2028:2024})[options.era]||options.era;
-    if(options.year===1960&&options.targetEV===270)options.targetEV=269;
     if(options.era===1992&&setupPlayers.length<3)setupPlayers.push(newBot('governor'));
     if(options.format==='king')while(setupPlayers.length<4)setupPlayers.push(newBot('governor'));
     if(['cup','marathon'].includes(options.format))options.series??={played:0,table:{},seats:structuredClone(setupPlayers)};
@@ -2750,9 +2747,9 @@ function openRulesModal() {
       <p>Choose one of five answers in a 30-second debate. High scores earn five approval. Investigations resolve two rounds later. The event deck rotates every five rounds. Visit Election Central for a forecast or the Wire for recent plays.</p>
       <p>Career races use electoral votes as a support score. Each victory advances you one office. A loss lets you retry. Twenty percent of remaining cash carries forward up to $500M, along with relationships and scandals. Tournament and Marathon rank three games by wins, then votes.</p></details>
       <div style="font-size:13.5px;line-height:1.55">
-        <p><strong>Goal:</strong> Be the first candidate to secure <strong>270 Electoral Votes</strong> (or <strong>${BLITZ_TARGET} EV</strong> in Blitz mode) across 50 states + D.C. (538 EV total). Even with $1 left, hitting the target wins immediately!</p>
+        <p><strong>Goal:</strong> Be the first candidate to secure <strong>270 Electoral Votes</strong> across 50 states + D.C. (538 EV total). Even with $1 left, hitting the target wins immediately!</p>
         <p><strong>Election Day:</strong> If nobody hits the target, the polls close after the last round (60 in Standard, 45 in Blitz, or whatever you pick at setup). The candidate with the most Electoral Votes wins. Ties go to the higher Public Approval, then the most cash. Election Night then calls the states one by one.</p>
-        <p><strong>Home State:</strong> Each candidate draws a home state worth 7 to 12 Electoral Votes, each from a different region. You get it for free and start on its space. Quick Play allows one starting purchase. In full campaigns you may buy multiple opening offers.</p>
+        <p><strong>Home State:</strong> Each candidate draws a home state worth 7 to 12 Electoral Votes, each from a different region. You get it for free and start on its space. Guided play allows one starting purchase. In full campaigns you may buy multiple opening offers.</p>
         <p><strong>First Lap:</strong> Chaos opens nationwide immediately. Blitz opens by round 4. Otherwise, until you get back around to your home state, you can only buy endorsements in your home region (Northeast, South, Midwest or West). That includes auctions. Endorsements you can't buy yet are faded on the board.</p>
         <p><strong>Campaign Actions</strong> · Roll with travel options to adjust movement by one stop for $50M. Path to Victory ranks open states. Campaign HQ allows one action per turn, including your career power every five rounds. AI rivals automatically use their powers.</p>
         <p><strong>Routes:</strong> The board forks twice each lap. At Jail, go through the <strong>Midwest</strong> (13 spaces) or the <strong>Sun Belt</strong> (17). At the FEC Audit, go through the <strong>Northeast</strong> (9) or the <strong>West</strong> (14). You pick after you roll, when your move passes the fork. If your home region is on one of the routes during your first lap, you have to take it.</p>

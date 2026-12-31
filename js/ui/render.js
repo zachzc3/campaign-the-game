@@ -21,7 +21,6 @@ import { canSwapGoal, getGoal, getGoalProgress } from "../engine/goals.js";
 import { PERSONALITIES, PERSONALITY_MAP } from "../data/personalities.js";
 import { getLine, getPersonality, getTopGrudge } from "../engine/personality.js";
 import {
-  BLITZ_TARGET,
   PLAYER_COLORS,
   calculatePlayerEV,
   formatMoney,
@@ -399,7 +398,7 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
       <div class="hero">
         <span class="hero-badge">Custom Campaign</span>
         <h1>Campaign: The Game</h1>
-        <p>Court endorsements across all 50 states and Washington D.C. ${setupOptions.tabletop===false?"Collect 63 endorsements across 25 sets":"Win states across 63 endorsements and 14 property sets"}, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>${setupOptions.mode === "blitz" ? BLITZ_TARGET : 270} Electoral Votes</strong>—or lead the count on Election Day.</p>
+        <p>Court endorsements across all 50 states and Washington D.C. ${setupOptions.tabletop===false?"Collect 63 endorsements across 25 sets":"Win states across 63 endorsements and 14 property sets"}, dodge Leaks &amp; October Surprises, and be the first candidate to <strong>270 Electoral Votes</strong>—or lead the count on Election Day.</p>
       </div>
 
       <div class="setup-card">
@@ -424,7 +423,7 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
             </div>
             <div class="count-pills setup-presets">
               <button class="pill-btn ${activePreset === "classic" ? "active" : ""}" data-preset="classic" title="Standard 270 EV race with all core mechanics">🏛️ Classic 270</button>
-              <button class="pill-btn ${activePreset === "blitz" ? "active" : ""}" data-preset="blitz" title="Fast 180 EV sprint with 3 starter endorsements and Fast speed">⚡ Quick Blitz</button>
+              <button class="pill-btn ${activePreset === "blitz" ? "active" : ""}" data-preset="blitz" title="45-round race to 270 with 3 starter endorsements and Fast speed">⚡ Blitz</button>
               <button class="pill-btn ${activePreset === "chaos" ? "active" : ""}" data-preset="chaos" title="Cutthroat AI, 30-round clock, Auctions, News, Contests & Scrutiny">🔥 Chaos Mode</button>
             </div>
           </div>
@@ -435,7 +434,7 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
             <label for="opt-mode">Game Mode</label>
             <select id="opt-mode">
               <option value="standard" ${setupOptions.mode === "standard" ? "selected" : ""}>Standard (270 EV, full race)</option>
-              <option value="blitz" ${setupOptions.mode === "blitz" ? "selected" : ""}>Blitz (${BLITZ_TARGET} EV + 3 starter props)</option>
+              <option value="blitz" ${setupOptions.mode === "blitz" ? "selected" : ""}>Blitz (270 EV + 3 starter props)</option>
             </select>
           </div>
           <div class="opt-group">
@@ -942,7 +941,7 @@ export function renderGameShell(state, uiState = {}) {
   const tipHTML = openingTip
     ? `<div class="guided-tip opening-tip"><span>${escapeHtml(openingTip.text)}</span><button type="button" class="guided-tip-close" data-dismiss-hint="${openingTip.id}" aria-label="Dismiss tip">×</button></div>`
     : "";
-  // In Quick Play an action stays hidden until it can be used
+  // In Guided play an action stays hidden until it can be used
   const gradual = Boolean(state.options.gradual);
   const showBuild = !gradual || buildInfo.enabled || getCompletedSets(state, current.id).length > 0;
   const showNet = !gradual || current.laps >= 1;
@@ -1363,7 +1362,7 @@ export function renderHomeBody(state, player, offers) {
         </div>`;
     })
     .join("");
-  // Quick Play skips the rivals screen and names them here
+  // Guided play skips the rivals screen and names them here
   const rivals = state.options.gradual ? state.players.filter((p) => getPersonality(p)) : [];
   const field = rivals.length
     ? `<p style="margin:14px 0 0;font-size:13px">You're up against ${rivals.map((p) => `<strong style="color:${p.color}">${escapeHtml(p.name)}</strong> (${getPersonality(p).title})`).join(" and ")}.</p>`

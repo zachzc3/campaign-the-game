@@ -13,16 +13,8 @@ import { isUnlocked } from "./opening.js";
 import { CAREER_MAP, NETWORKING_INCOME } from "../data/careers.js";
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS, INSPIRE_CARD } from "../data/cards.js";
 
-export const BLITZ_TARGET = 180;
-
-// Quick Play: a race to the Blitz target sized for one short sitting. Under 40 rounds Super Tuesday never drops anyone,
-// and the round-16 convention is off because it would come too late to matter.
-export const QUICK_OPTIONS = {
-  mode: "blitz",
-  targetEV: BLITZ_TARGET,
-  startingPropsPerPlayer: 0, // three random starters can hand someone the race by round 7
-  electionRound: 20,
-  runningMates: false,
+// Daily Challenge and the tutorial use the full campaign rules.
+export const GUIDED_OPTIONS = {
   aiDifficulty: "casual",
   gradual: true, // actions arrive over the first four rounds, see opening.js
   speed: "fast",
@@ -96,13 +88,9 @@ export function createGameState(playerConfigs, rawOptions = {}) {
   const options = { ...DEFAULT_OPTIONS, ...rawOptions };
   selectBoard(options.tabletop);
   if(options.tabletop){options.swingStates=true;options.openNation=true}
-  if (options.mode === "blitz") {
-    options.targetEV = rawOptions.targetEV || BLITZ_TARGET;
-    if (rawOptions.startingPropsPerPlayer === undefined) {
-      options.startingPropsPerPlayer = 3;
-    }
-  } else {
-    options.targetEV = rawOptions.targetEV || ELECTORAL_VOTES_TO_WIN;
+  if (!options.career) options.targetEV = ELECTORAL_VOTES_TO_WIN;
+  if (options.mode === "blitz" && rawOptions.startingPropsPerPlayer === undefined) {
+    options.startingPropsPerPlayer = 3;
   }
 
   const someoneHasOrganizer = playerConfigs.some((p) => p.careerId === "public_organizer");
@@ -641,6 +629,13 @@ export function loadGameState() {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || !parsed.players || !parsed.ownership) return null;
+    if (parsed.options?.mode === "blitz" && !parsed.options.career && parsed.targetEV === 180) {
+      parsed.targetEV = parsed.options.targetEV = ELECTORAL_VOTES_TO_WIN;
+      if (parsed.options.quick) {
+        parsed.options.electionRound = DEFAULT_OPTIONS.electionRound;
+        parsed.options.mode = "standard";
+      }
+    }
     return parsed;
   } catch {
     return null;
