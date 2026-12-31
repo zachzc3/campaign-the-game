@@ -82,6 +82,7 @@ import { isUnlocked } from "./engine/opening.js";
 import { cast, pieces, powers, usePower, forecast, pathToWin } from "./engine/campaign.js";
 import { tileAfter, forkAhead, getRouteOptions } from "./engine/routes.js";
 import {
+  aiBuyStartingOffers,
   aiChooseContest,
   aiChooseGovernor,
   aiChooseMilitaryBaseTargets,
@@ -998,9 +999,7 @@ function processPregameQueue() {
   if (item.type === "home_offers") {
     const offers = drawStartingOffers(gameState, item.count);
     if (player.isAI) {
-      for (const id of offers) {
-        if (aiShouldBuyProperty(gameState, player, id)) buyProperty(gameState, player.id, id);
-      }
+      aiBuyStartingOffers(gameState, player, offers);
       renderGame();
       return setTimeout(processPregameQueue, 260);
     }

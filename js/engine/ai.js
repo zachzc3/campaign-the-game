@@ -13,7 +13,7 @@ import { NEWS_MAP } from "../data/news.js";
 import { mateEffect } from "./modifiers.js";
 import { goalPull, goalTrait } from "./goals.js";
 import { getAppetite, getGrudge, trait } from "./personality.js";
-import { buildStructure, canBuildOnProperty, executeTrade, mortgageProperty, sellStructure, upgradeNetworking, useInspireCard } from "./rules.js";
+import { buildStructure, buyProperty, canBuildOnProperty, executeTrade, mortgageProperty, sellStructure, upgradeNetworking, useInspireCard } from "./rules.js";
 
 // Personality and the current secret goal both decide which endorsements a bot loves
 function appetite(state, player, propertyId) {
@@ -24,6 +24,7 @@ function appetite(state, player, propertyId) {
 function botProfile(state, player) {
   const base = difficultyProfile(state);
   return {
+    passOn: base.passOn || 0,
     buffer: base.buffer * trait(player, "buffer"),
     auctionMult: base.auctionMult * trait(player, "auction"),
     tradeAccept: base.tradeAccept * trait(player, "tradeAccept"),
@@ -36,7 +37,8 @@ function botProfile(state, player) {
 function difficultyProfile(state) {
   const d = state.options?.aiDifficulty || "competitive";
   if (d === "casual") {
-    return { buffer: 220, auctionMult: 0.9, tradeAccept: 1.08, tradeProposeChance: 0.12, contestChance: 0.12, minOdds: 0.45 };
+    // Casual bots also let chances slip by: passOn is how often they skip an endorsement they could buy
+    return { passOn: 0.3, startingBuys: 1, buffer: 220, auctionMult: 0.8, tradeAccept: 1.08, tradeProposeChance: 0.12, contestChance: 0.12, minOdds: 0.45 };
   }
   if (d === "cutthroat") {
     return { buffer: 60, auctionMult: 1.3, tradeAccept: 0.92, tradeProposeChance: 0.35, contestChance: 0.45, minOdds: 0.25 };
@@ -50,6 +52,7 @@ export function aiShouldBuyProperty(state, player, propertyId) {
   const price = getPurchasePrice(state, player, propertyId);
   if (player.cash < price) return false;
   const prof = botProfile(state, player);
+  if (prof.passOn && random() < prof.passOn) return false;
 
   const winnerIfBought = previewStateControl(state, propertyId, player.id);
   if (winnerIfBought === player.id) return true;
@@ -64,6 +67,17 @@ export function aiShouldBuyProperty(state, player, propertyId) {
   // Leftover cash is worthless on Election Day, so spend freely near the end
   // Bots stretch further for the kind of endorsement they love
   return player.cash - price >= prof.buffer / appetite(state, player, propertyId) ** 2 || state.round <= 4 || getRoundsLeft(state) <= 10;
+}
+
+// Buy from the endorsements offered before the first turn. Casual bots stop after one.
+export function aiBuyStartingOffers(state, player, offers) {
+  const limit = difficultyProfile(state).startingBuys ?? offers.length;
+  let bought = 0;
+  for (const id of offers) {
+    if (bought >= limit) break;
+    if (aiShouldBuyProperty(state, player, id) && buyProperty(state, player.id, id).ok) bought++;
+  }
+  return bought;
 }
 
 export function aiAuctionBid(state, player, propertyId, currentBid) {
