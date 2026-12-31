@@ -2,6 +2,7 @@
 
 import { GOALS, GOAL_APPROVAL, GOAL_MAP, GOAL_SWAP_COST } from "../data/goals.js";
 import { PROPERTY_MAP } from "../data/properties.js";
+import { GOALS_ROUND } from "./opening.js";
 import { addLog, calculatePlayerEV, formatMoney, getCompletedSets, getRegionStandings, getRoundsLeft, shuffle, verb } from "./state.js";
 
 const OFFER_COUNT = 2;
@@ -69,6 +70,16 @@ export function swapGoal(state, player) {
   player.goal = null;
   addLog(state, `🤫 ${player.name} ${verb(player, "pays", "pay")} ${formatMoney(GOAL_SWAP_COST)} to swap a secret goal.`, "special");
   return { ok: true };
+}
+
+// Quick Play hands out the first goals a few rounds in. Bots choose now; humans pick from their offers.
+export function dealOpeningGoals(state) {
+  if (!state.options?.gradual || state.round !== GOALS_ROUND) return;
+  for (const player of state.players) {
+    if (player.out || getGoal(player)) continue;
+    dealGoals(state, player);
+    if (player.isAI) aiChooseGoal(state, player);
+  }
 }
 
 // Pay out finished goals. Bots pick their next one here; humans get offers to choose from.

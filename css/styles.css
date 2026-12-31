@@ -3169,6 +3169,8 @@ button:disabled {
 .player-card.out .pc-stats,.player-card.out .pc-badges{display:none}
 
 /* Quick Play length, under the button label */
+.opening-tip{margin-bottom:8px}
+.quick-actions>:only-child{grid-column:1/-1}
 .cover #quick em{display:block;font:600 12px Inter,sans-serif;margin-top:3px;opacity:.8}
 
 /* Phone map: the map is about 360px wide, so drop the vote counts and enlarge the state codes */

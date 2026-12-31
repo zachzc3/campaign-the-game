@@ -9,6 +9,7 @@ import { REGIONS, REGION_OF, getHomeStatePool } from "../data/regions.js";
 import { PERSONALITY_MAP } from "../data/personalities.js";
 import { assignPersonalities } from "./personality.js";
 import { isMateHome, mateEffect, newsEffect } from "./modifiers.js";
+import { isUnlocked } from "./opening.js";
 import { CAREER_MAP, NETWORKING_INCOME } from "../data/careers.js";
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS, INSPIRE_CARD } from "../data/cards.js";
 
@@ -22,6 +23,7 @@ export const QUICK_OPTIONS = {
   startingPropsPerPlayer: 0, // three random starters can hand someone the race by round 7
   electionRound: 20,
   runningMates: false,
+  gradual: true, // actions arrive over the first four rounds, see opening.js
   speed: "fast",
 };
 
@@ -290,7 +292,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
     }
   }
 
-  if (options.secretGoals) players.forEach((p) => state.pregameQueue.push({ playerId: p.id, type: "choose_goal", count: 1 }));
+  if (options.secretGoals && isUnlocked(state, "goals")) players.forEach((p) => state.pregameQueue.push({ playerId: p.id, type: "choose_goal", count: 1 }));
 
   recordEvSnapshot(state);
   addLog(

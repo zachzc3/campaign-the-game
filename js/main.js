@@ -78,6 +78,7 @@ import { newsEffect } from "./engine/modifiers.js";
 import { aiDebateBid, holdDebate } from "./engine/debate.js";
 import { aiChooseGoal, chooseGoal, dealGoals, getGoal, swapGoal } from "./engine/goals.js";
 import { getLine, getPersonality } from "./engine/personality.js";
+import { isUnlocked } from "./engine/opening.js";
 import { cast, pieces, powers, usePower, forecast, pathToWin } from "./engine/campaign.js";
 import { tileAfter, forkAhead, getRouteOptions } from "./engine/routes.js";
 import {
@@ -517,6 +518,7 @@ function startGame() {
 function meetRivals(onDone) {
   const rivals = gameState.players.filter((p) => getPersonality(p));
   if (!rivals.length || rivals.length === gameState.players.length) return onDone();
+  if (gameState.options.gradual && gameState.options.homeStart) return onDone(); // named on the home screen instead
   showModal({
     title: rivals.length > 1 ? "Meet Your Rivals" : "Meet Your Rival",
     body: renderRivalsBody(rivals),
@@ -1370,6 +1372,7 @@ function presentLandingModal(player, landing, onDone) {
     showModal({
       title: landing.title,
       body: `<p style="font-size:14.5px">${escapeHtml(landing.text)}</p>`,
+      onDismiss: onDone,
       buttons: [{ label: "Continue", cls: "btn-primary", onClick: onDone }],
     });
     return;
@@ -1411,6 +1414,7 @@ function presentLandingModal(player, landing, onDone) {
       : "Pass";
     showModal({
       title: `Available Endorsement`,
+      dismissible: false, // buying or passing is what finishes the move
       body: `<p><strong>${forecast(gameState,player,landing.prop)}</strong> · ${canAfford?formatMoney(player.cash-listPrice)+" remaining":"Insufficient cash"}</p>` + renderDeedCard(gameState, landing.propertyId) + approvalPriceNote(player, landing.prop) + rivalWinWarning(player, landing.prop),
       buttons: [
         {
@@ -1469,6 +1473,7 @@ function presentLandingModal(player, landing, onDone) {
     showModal({
       title: `Your Endorsement: ${landing.prop.name}`,
       body: `${renderDeedCard(gameState, landing.propertyId)}<p style="text-align:center;font-size:13px">You own the entire color set — you can build Campaign Centers right now!</p>`,
+      onDismiss: onDone,
       buttons,
     });
     return;
@@ -1559,6 +1564,7 @@ function presentLandingModal(player, landing, onDone) {
           showModal({
             title: ok ? "Leak Survived!" : "Leak Penalty!",
             body: `<p style="font-size:15px">You rolled <strong>${d1} + ${d2} = ${sum}</strong> (Approval: ${player.approval}).</p><p>${escapeHtml(ok ? card.successText : card.failText)}</p>`,
+            onDismiss: onDone,
             buttons: [{ label: "Continue", cls: "btn-navy", onClick: onDone }],
           });
         },
@@ -1620,7 +1626,8 @@ function presentLandingModal(player, landing, onDone) {
         showModal({
           title: ok ? "October Gambit Paid Off!" : "October Backfire!",
           body: `<p>Rolled <strong>${d1} + ${d2} = ${sum}</strong>.</p><p>${escapeHtml(ok ? card.acceptSuccessText : card.acceptFailText)}</p>`,
-          buttons: [{ label: "Continue", cls: "btn-navy", onClick: onDone }],
+          onDismiss: onDone,
+            buttons: [{ label: "Continue", cls: "btn-navy", onClick: onDone }],
         });
       },
     });
@@ -1983,7 +1990,7 @@ function continueTurn() {
 function runOneAIRoll(player) {
   if (!gameState || gameState.phase === "ended") return;
 
-  if (usePower(gameState, player)) addLog(gameState, player.name + " • " + powers[player.careerId][0]);
+  if (isUnlocked(gameState, "hq") && usePower(gameState, player)) addLog(gameState, player.name + " • " + powers[player.careerId][0]);
   if (player.inJail) {
     if (player.pardonCards > 0) {
       player.pardonCards -= 1;
@@ -2133,7 +2140,7 @@ function finishBotRoll(player, isDoubles, recap) {
     }
 
     // Check if AI wants to propose a smart trade (bots settle between themselves)
-    const tradeOffer = aiFindProactiveTrade(gameState, player);
+    const tradeOffer = isUnlocked(gameState, "trade") ? aiFindProactiveTrade(gameState, player) : null;
     if (tradeOffer) {
       const target = getPlayerById(gameState, tradeOffer.toId);
       if (target?.isAI) {

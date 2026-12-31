@@ -27,6 +27,7 @@ import {
   formatMoney,
   getApprovalTier,
   getBuildCost,
+  getCompletedSets,
   getCurrentPlayer,
   getFrontrunnerId,
   getMortgageValue,
@@ -59,6 +60,7 @@ import {
   getMaxDebateBid,
   roundsToDebate,
 } from "../engine/debate.js";
+import { getOpeningTip, isUnlocked } from "../engine/opening.js";
 import { nextDropoutRound } from "../engine/dropout.js";
 import {
   CONTEST_APPROVAL_COST,
@@ -936,6 +938,14 @@ export function renderGameShell(state, uiState = {}) {
   const contestBlock = getContestBlock(state, current);
   const buildInfo = getBuildActionInfo(state, current);
   const guidedHint = getActiveGuidedHint(state, current);
+  const openingTip = getOpeningTip(state);
+  const tipHTML = openingTip
+    ? `<div class="guided-tip opening-tip"><span>${escapeHtml(openingTip.text)}</span><button type="button" class="guided-tip-close" data-dismiss-hint="${openingTip.id}" aria-label="Dismiss tip">×</button></div>`
+    : "";
+  // In Quick Play an action stays hidden until it can be used
+  const gradual = Boolean(state.options.gradual);
+  const showBuild = !gradual || buildInfo.enabled || getCompletedSets(state, current.id).length > 0;
+  const showNet = !gradual || current.laps >= 1;
   const hintHTML = guidedHint
     ? `<div class="guided-tip"><span>${escapeHtml(guidedHint.text)}</span><button type="button" class="guided-tip-close" data-dismiss-hint="${guidedHint.id}" aria-label="Dismiss tip">×</button></div>`
     : "";
@@ -986,7 +996,7 @@ export function renderGameShell(state, uiState = {}) {
 
     <main class="game-layout ${state.options.tabletop?"layout5":""}" data-mobile-tab="${mobileTab}">
       <section class="mobile-map-view">
-        ${state.options.tabletop?`<div class="ticker5">${escapeHtml(state.goldText||'Choose Board for the full tabletop.')}</div><div class="hand5">${hand(current)}</div>`:hintHTML}
+        ${state.options.tabletop?`<div class="ticker5">${escapeHtml(state.goldText||'Choose Board for the full tabletop.')}</div><div class="hand5">${hand(current)}</div>${tipHTML}`:hintHTML}
         <div class="mobile-map-card">
           ${renderUSMapSVG(state, true)}
         </div>
@@ -1041,30 +1051,31 @@ export function renderGameShell(state, uiState = {}) {
       <aside class="sidebar">
         <div class="panel panel-actions">
           ${state.options.tabletop?`<div class="seat5" style="--stripe:${current.color}"><b>${escapeHtml(current.name)} · ${formatMoney(current.cash)}</b> · ${current.approval} approval<div class="hand5">${hand(current)}</div><button class="btn btn-navy" data-zoom5>Zoom</button></div>`:'<h3>Campaign Actions</h3>'}
-          ${!current.isAI && !current.inJail && !state.rolledThisTurn && !uiState.moving && !diceRolling && state.phase === "rolling" && state.options.format!=='grassroots' ? `<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel">${current.transport?"✈ Plan flight · free":"Roll with travel options · ±1 for $50M"}</button>` : ""}
+          ${tipHTML}
+          ${isUnlocked(state, "travel") && !current.isAI && !current.inJail && !state.rolledThisTurn && !uiState.moving && !diceRolling && state.phase === "rolling" && state.options.format!=='grassroots' ? `<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel">${current.transport?"✈ Plan flight · free":"Roll with travel options · ±1 for $50M"}</button>` : ""}
           <div class="quick-actions" style="margin-bottom:6px">
             <button class="btn btn-sm btn-navy" id="path-win" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" ? "disabled" : ""}>Path to ${state.targetEV}</button>
-            <button class="btn btn-sm btn-emerald" id="strategy" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" || current.hqTurn === state.turnCount ? "disabled" : ""}>Campaign HQ</button>
+            ${isUnlocked(state, "hq") ? `<button class="btn btn-sm btn-emerald" id="strategy" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" || current.hqTurn === state.turnCount ? "disabled" : ""}>Campaign HQ</button>` : ""}
           </div>
           <div class="quick-actions">
-            <button class="btn btn-sm btn-navy btn-stack" id="btn-open-build" title="${escapeHtml(buildInfo.tooltip)}" ${!buildInfo.enabled ? "disabled" : ""}>
+            ${showBuild ? `<button class="btn btn-sm btn-navy btn-stack" id="btn-open-build" title="${escapeHtml(buildInfo.tooltip)}" ${!buildInfo.enabled ? "disabled" : ""}>
               <span>${buildInfo.label}</span>
               ${buildInfo.sub ? `<span class="btn-sub">${escapeHtml(buildInfo.sub)}</span>` : ""}
-            </button>
-            <button class="btn btn-sm btn-emerald btn-stack" id="btn-upgrade-net" title="${escapeHtml(netTooltip)}" ${!canUpgradeNet ? "disabled" : ""}>
+            </button>` : ""}
+            ${showNet ? `<button class="btn btn-sm btn-emerald btn-stack" id="btn-upgrade-net" title="${escapeHtml(netTooltip)}" ${!canUpgradeNet ? "disabled" : ""}>
               <span>📶 Net +1</span>
               ${netSub ? `<span class="btn-sub">${escapeHtml(netSub)}</span>` : ""}
-            </button>
-            <button class="btn btn-sm btn-navy btn-stack" id="btn-open-trade" title="${escapeHtml(tradeTooltip)}" ${tradeDisabled ? "disabled" : ""}>
+            </button>` : ""}
+            ${isUnlocked(state, "trade") ? `<button class="btn btn-sm btn-navy btn-stack" id="btn-open-trade" title="${escapeHtml(tradeTooltip)}" ${tradeDisabled ? "disabled" : ""}>
               <span>🤝 Trade</span>
               ${tradeSub ? `<span class="btn-sub">${escapeHtml(tradeSub)}</span>` : ""}
-            </button>
+            </button>` : ""}
             <button class="btn btn-sm btn-ghost btn-stack" id="btn-open-props">
               <span>📋 My Properties</span>
               <span class="btn-sub">${getPlayerProperties(state, current.id).length} held</span>
             </button>
             ${
-              state.options.contests
+              state.options.contests && isUnlocked(state, "contests")
                 ? `<button class="btn btn-sm btn-crimson" id="btn-open-contest" style="grid-column:span 2" title="${escapeHtml(contestBlock || "Contest a rival's endorsement")}" ${current.isAI || contestBlock || uiState.moving || diceRolling ? "disabled" : ""}>⚔️ ${!current.isAI && (state.options.homeStart ? current.firstLap : current.laps < 1) ? "Contest (after Home Loop)" : !current.isAI && current.inJail ? "Contest (unavailable in Jail)" : !current.isAI && current.contestedThisTurn ? "Contest (1 per turn)" : "Contest an Endorsement"}</button>`
                 : ""
             }
@@ -1079,7 +1090,7 @@ export function renderGameShell(state, uiState = {}) {
                 : ""
             }
           </div>
-          ${buildInfo.hint ? `<div class="action-hint">${escapeHtml(buildInfo.hint)}</div>` : ""}
+          ${buildInfo.hint && showBuild ? `<div class="action-hint">${escapeHtml(buildInfo.hint)}</div>` : ""}
         </div>
 
         <div class="panel panel-sidebar-main">
@@ -1351,6 +1362,11 @@ export function renderHomeBody(state, player, offers) {
         </div>`;
     })
     .join("");
+  // Quick Play skips the rivals screen and names them here
+  const rivals = state.options.gradual ? state.players.filter((p) => getPersonality(p)) : [];
+  const field = rivals.length
+    ? `<p style="margin:14px 0 0;font-size:13px">You're up against ${rivals.map((p) => `<strong style="color:${p.color}">${escapeHtml(p.name)}</strong> (${getPersonality(p).title})`).join(" and ")}.</p>`
+    : "";
   return `
     <div class="home-reveal" style="--p-color:${player.color}">
       <div class="home-label">Your home state</div>
@@ -1360,7 +1376,8 @@ export function renderHomeBody(state, player, offers) {
     <p style="font-size:13.5px">${!player.firstLap ? "Nationwide campaigning is open." : state.options.mode === "blitz" ? `Buy in ${region} until round 4 or your first lap ends, whichever comes first.` : `<strong>Your first lap:</strong> you can only buy endorsements in the <strong>${region}</strong>. Get back around to ${home.name} and the whole country opens up.`}</p>
     <h4 style="margin:12px 0 6px">Your starting offers${extra > 0 ? ` (${extra} extra from your ${player.careerName} career)` : ""}</h4>
     <p style="margin:0 0 8px;font-size:12.5px;color:var(--muted)">Buy any you like, from any region. You have ${formatMoney(player.cash)}.</p>
-    <div class="list-grid ${offers.length === 4 || offers.length === 2 ? "cols-2" : ""}">${cards}</div>`;
+    <div class="list-grid ${offers.length === 4 || offers.length === 2 ? "cols-2" : ""}">${cards}</div>
+    ${field}`;
 }
 
 export function renderBuildModalBody(state, player) {

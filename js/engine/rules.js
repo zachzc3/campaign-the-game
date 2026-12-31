@@ -13,7 +13,7 @@ import { fadeGrudges } from "./personality.js";
 import { NETWORKING_UPGRADE_COST } from "../data/careers.js";
 import { scheduleConvention } from "./convention.js";
 import { isDebateRound, scheduleDebate } from "./debate.js";
-import { checkGoals } from "./goals.js";
+import { checkGoals, dealOpeningGoals } from "./goals.js";
 import { isMateHome, mateEffect } from "./modifiers.js";
 import { updateNews } from "./news.js";
 import { nextTile, passesHome } from "./routes.js";
@@ -650,6 +650,7 @@ export function advanceTurn(state) {
       }
     }
     recordEvSnapshot(state);
+    dealOpeningGoals(state);
     fadeGrudges(state);
     updateNews(state);
     scheduleConvention(state);

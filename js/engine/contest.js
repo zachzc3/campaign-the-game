@@ -17,6 +17,7 @@ import {
   verb,
 } from "./state.js";
 import { getStoryIn, isMateHome, mateEffect, newsEffect } from "./modifiers.js";
+import { isUnlocked } from "./opening.js";
 import { addGrudge, trait } from "./personality.js";
 import { announceStateWin, rollDice } from "./rules.js";
 
@@ -78,6 +79,7 @@ export function previewContest(state, attacker, propertyId) {
 // Reasons that block every contest this turn (null when the player may contest)
 export function getContestBlock(state, player) {
   if (!state.options?.contests) return "Contests are turned off for this game.";
+  if (!isUnlocked(state, "contests")) return "Contests open in round 4.";
   if (state.phase !== "rolling") return "You can't contest right now.";
   if (state.options.homeStart ? player.firstLap : player.laps < 1) return "Complete your first lap to unlock contests.";
   if (player.inJail) return "You can't contest from jail.";
