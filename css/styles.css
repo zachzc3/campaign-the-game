@@ -3179,3 +3179,26 @@ button:disabled {
  .mobile-map-card .us-label text{font-size:22px;stroke-width:3px}
  .mobile-map-card .us-state-callout text{font-size:19px;transform:translateY(3px)}
 }
+
+/* Routine choices: a panel beside the board (or along the bottom on small screens) instead of a full-screen blur */
+.modal-backdrop.docked{background:none;backdrop-filter:none;align-items:flex-end;padding:8px}
+.docked .modal{animation:dockIn .18s ease-out;box-shadow:0 0 0 4px #ffc84966,0 18px 50px #000a}
+.docked .modal-header{padding:10px 14px}
+.docked .modal-header h2{font-size:1.05rem}
+.docked .modal-body{padding:12px 14px;font-size:14px}
+.docked .modal-body p{margin:0 0 8px}
+.docked .modal-footer{padding:10px 14px;gap:7px}
+.docked .modal-footer .btn{flex:1 1 auto}
+.modal-backdrop.docked.beside{display:block;padding:0}
+.beside .modal{position:absolute;left:var(--dock-left);top:var(--dock-top);width:var(--dock-width);max-height:calc(100vh - var(--dock-top) - 12px)}
+@keyframes dockIn{from{transform:translateY(14px)}}
+/* The choice in the panel comes first, so the turn buttons step back */
+body:has(.modal-backdrop.docked) [data-turn-action]{opacity:.3;filter:grayscale(1)}
+.docked details{font-size:13px}
+.docked summary{cursor:pointer;padding:6px 0;color:var(--muted)}
+.set-dot{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px}
+@media(prefers-reduced-motion:reduce){.docked .modal{animation:none}}
+.bid-intro,.docked .bid-note{color:var(--muted);font-size:12.5px}
+.bid-max{display:block;font-weight:700}
+.bid-max output{float:right;font-size:18px;color:var(--navy)}
+.bid-max input{display:block;width:100%;height:32px;accent-color:#047857}

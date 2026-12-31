@@ -34,3 +34,25 @@ export function finishBotBidding(state, propertyId, price, leaderId, excludeId =
   for (let next = current; next; next = raiseByBot(state, propertyId, current.price, current.leaderId, excludeId)) current = next;
   return current;
 }
+
+// One human names a top price and the bidding plays out in BID_STEP raises, as if they answered every bid by hand.
+// They pay only enough to beat the last bot; past their limit the bots settle it between themselves.
+export function resolveMaxBid(state, propertyId, price, leaderId, humanId, max, excludeId = null) {
+  let current = { price, leaderId };
+  while (current.price + BID_STEP <= max) {
+    current = { price: current.price + BID_STEP, leaderId: humanId };
+    const raise = raiseByBot(state, propertyId, current.price, humanId, excludeId);
+    if (!raise) return current;
+    current = raise;
+  }
+  return finishBotBidding(state, propertyId, current.price, current.leaderId, excludeId);
+}
+
+// Slider range for a top bid: from the next raise up to three times the list price, or all the bidder's cash
+export function getMaxBidRange(player, propertyId, price, listPrice) {
+  const min = price + BID_STEP;
+  const steps = Math.floor((Math.min(player.cash, Math.max(min, PROPERTY_MAP[propertyId].cost * 3)) - min) / BID_STEP);
+  const max = min + Math.max(0, steps) * BID_STEP;
+  const start = min + Math.round((listPrice - min) / BID_STEP) * BID_STEP;
+  return { min, max, value: Math.min(max, Math.max(min, start)) };
+}

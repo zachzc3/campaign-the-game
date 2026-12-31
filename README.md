@@ -31,6 +31,7 @@ node tests/campaign.mjs
 node tests/edition.mjs
 node tests/advanced.mjs
 node tests/opening.mjs
+node tests/auction.mjs
 ```
 
 ## How to Win
@@ -43,7 +44,7 @@ If nobody gets there, **Election Day** ends the race after a set number of round
 - **Interactive U.S. Electoral College Map** inside the board center — updates live as states are captured
 - **Election Night finale**: states are called one by one, down to a "too close to call" decider
 - **Home states**: draw a free home state, start there, and buy only in your home region on the first lap
-- **Auctions** whenever anyone, bots included, passes on an open endorsement
+- **Auctions** whenever anyone, bots included, passes on an open endorsement. Playing solo, you set one top bid and pay only enough to win; people sharing a device take turns raising
 - **Debates** every 10 rounds: secret cash bids, with approval on the line
 - **Region bonus**: lead a region on Electoral Votes for extra lap income
 - **Contests**: spend cash and approval on a dice-off to take a rival's endorsement

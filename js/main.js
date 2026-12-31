@@ -70,7 +70,7 @@ import {
   upgradeNetworking,
   useInspireCard,
 } from "./engine/rules.js";
-import { BID_STEP, finishBotBidding, getOpeningPrice, hasEligibleRivals, raiseByBot } from "./engine/auction.js";
+import { BID_STEP, finishBotBidding, getMaxBidRange, getOpeningPrice, hasEligibleRivals, raiseByBot, resolveMaxBid } from "./engine/auction.js";
 import { contestProperty } from "./engine/contest.js";
 import { CONVENTION_ROUND, chooseMate, closeConvention } from "./engine/convention.js";
 import { NEWS_EVERY, NEWS_FIRST_ROUND, NEWS_LENGTH, getHeadline } from "./engine/news.js";
@@ -1216,6 +1216,17 @@ function openAuctionModal(propertyId, onDone, { intro = "", passerId = null, exc
   // Never let the passing candidate place the opening bid before others even see the auction
   letBotAnswer(passerId);
 
+  const finish = (result) => {
+    showToast(settleAuction(propertyId, result.price, result.leaderId));
+    persist();
+    onDone();
+  };
+  const bidders = getHumanBidders(propertyId, permanentExclude);
+  const canRaise = bidders.some((p) => p.cash >= price + BID_STEP);
+  if (!canRaise) return finish(finishBotBidding(gameState, propertyId, price, leaderId, permanentExclude));
+  if (bidders.length === 1) return openMaxBid(bidders[0], propertyId, { price, leaderId, intro, exclude: permanentExclude }, finish);
+
+  // Several people share this device: they take turns raising
   const renderAuction = () => {
     const leader = leaderId ? getPlayerById(gameState, leaderId) : null;
     const humanLeads = Boolean(leader && !leader.isAI);
@@ -1266,6 +1277,50 @@ function openAuctionModal(propertyId, onDone, { intro = "", passerId = null, exc
   };
 
   renderAuction();
+}
+
+// The few facts a quick choice needs, with the full card a tap away
+function propertySummary(prop) {
+  const set = PROPERTY_SETS[prop.setId];
+  return `<p><span class="set-dot" style="background:${set.color}"></span>${set.name} · charges visitors ${formatMoney(prop.rents[0])}</p>`;
+}
+const foldedDeed = (propertyId) => `<details><summary>Full endorsement card</summary>${renderDeedCard(gameState, propertyId)}</details>`;
+
+// One person bidding: a single choice instead of a new window for every counter-bid
+function openMaxBid(player, propertyId, { price, leaderId, intro, exclude }, finish) {
+  const prop = PROPERTY_MAP[propertyId];
+  const listPrice = getPurchasePrice(gameState, player, propertyId);
+  const leader = leaderId ? getPlayerById(gameState, leaderId) : null;
+  const { min, max, value } = getMaxBidRange(player, propertyId, price, listPrice);
+  showModal({
+    title: `🔨 Auction: ${prop.name}`,
+    body: `
+      <p class="bid-intro">${escapeHtml(intro)}</p>
+      <p><strong>${forecast(gameState, player, prop)}</strong><br>${leader ? `${escapeHtml(leader.name)} bids ${formatMoney(price)}` : `Bidding starts at ${formatMoney(min)}`} · list price ${formatMoney(listPrice)}</p>
+      <label class="bid-max">${escapeHtml(possessive(player))} top bid <output>${formatMoney(value)}</output>
+        <input type="range" min="${min}" max="${max}" step="${BID_STEP}" value="${value}" aria-valuetext="${formatMoney(value)}"></label>
+      <p class="bid-note">You pay only enough to beat the other bids. You have ${formatMoney(player.cash)}.</p>
+      ${propertySummary(prop)}${foldedDeed(propertyId)}`,
+    backdropCls: "docked",
+    dismissible: false,
+    onMount: (el) => {
+      const input = el.querySelector(".bid-max input");
+      input.addEventListener("input", () => {
+        const text = formatMoney(Number(input.value));
+        el.querySelector(".bid-max output").textContent = text;
+        el.querySelector('[data-modal-btn="0"]').textContent = `Bid up to ${text}`;
+        input.setAttribute("aria-valuetext", text);
+      });
+    },
+    buttons: [
+      {
+        label: `Bid up to ${formatMoney(value)}`,
+        cls: "btn-emerald",
+        onClick: (el) => finish(resolveMaxBid(gameState, propertyId, price, leaderId, player.id, Number(el.querySelector(".bid-max input").value), exclude)),
+      },
+      { label: "Let it go", cls: "btn-ghost", onClick: () => finish(finishBotBidding(gameState, propertyId, price, leaderId, exclude)) },
+    ],
+  });
 }
 
 // A bot passed on this one. Only run an auction if at least one rival is eligible to bid.
@@ -1364,8 +1419,9 @@ function onHumanRoll() {
 function presentLandingModal(player, landing, onDone) {
   if(gameState.options.tabletop&&stop(gameState,player,landing,showModal,onDone))return;
   if (landing.kind === "info") {
-    if (landing.nonBlocking) {
-      showToast(landing.text);
+    // Nothing to decide, so it doesn't stop the game. The Donor Ball jackpot is worth a moment.
+    if (!landing.big) {
+      showToast(landing.nonBlocking ? landing.text : `${landing.title} • ${landing.text}`, "notice");
       onDone();
       return;
     }
@@ -1413,9 +1469,10 @@ function presentLandingModal(player, landing, onDone) {
       ? "Pass (No eligible rival bidders)"
       : "Pass";
     showModal({
-      title: `Available Endorsement`,
+      title: `Available: ${landing.prop.name}`,
+      backdropCls: "docked",
       dismissible: false, // buying or passing is what finishes the move
-      body: `<p><strong>${forecast(gameState,player,landing.prop)}</strong> · ${canAfford?formatMoney(player.cash-listPrice)+" remaining":"Insufficient cash"}</p>` + renderDeedCard(gameState, landing.propertyId) + approvalPriceNote(player, landing.prop) + rivalWinWarning(player, landing.prop),
+      body: `<p><strong>${forecast(gameState,player,landing.prop)}</strong> · ${canAfford?formatMoney(player.cash-listPrice)+" remaining":"Insufficient cash"}</p>` + propertySummary(landing.prop) + approvalPriceNote(player, landing.prop) + rivalWinWarning(player, landing.prop) + foldedDeed(landing.propertyId),
       buttons: [
         {
           label: `Buy for ${formatMoney(listPrice)}`,
@@ -2735,6 +2792,15 @@ function showModal({ title, body, buttons = [], wide = false, dismissible = true
     </div>
   `;
   modalRoot.appendChild(backdrop);
+  // Routine choices sit over the sidebar on wide screens, leaving the whole board in view.
+  // Online rooms copy this markup to guests' screens, where the host's pixel positions wouldn't fit.
+  const side = backdrop.classList.contains("docked") && innerWidth > 1060 && !document.querySelector(".room") && appEl.querySelector(".sidebar")?.getBoundingClientRect();
+  if (side) {
+    backdrop.classList.add("beside");
+    backdrop.style.setProperty("--dock-left", `${side.left}px`);
+    backdrop.style.setProperty("--dock-top", `${Math.max(12, side.top)}px`);
+    backdrop.style.setProperty("--dock-width", `${side.width}px`);
+  }
 
   const dismiss = () => {
     const fn = onDismiss;
@@ -2872,5 +2938,5 @@ function chooseTravel(player, sum, move) {
       move(0);
     });
   }}]:[])})});
-  showModal({title:"Plan your trip", body:`You rolled ${sum}. ${charter||player.transport?'Flight adjustments are free.':'Pay $50M for a charter.'} Doubles still count.`,dismissible:false,buttons});
+  showModal({title:"Plan your trip", body:`You rolled ${sum}. ${charter||player.transport?'Flight adjustments are free.':'Pay $50M for a charter.'} Doubles still count.`,dismissible:false,backdropCls:"docked",buttons});
 }

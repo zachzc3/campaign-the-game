@@ -530,7 +530,7 @@ export function resolveLanding(state, player) {
       player.cash += pot;
       state.donorBallPot = 200;
       addLog(state, `🎉 ${player.name} ${verb(player, "lands", "land")} on DONOR BALL and ${verb(player, "collects", "collect")} ${formatMoney(pot)}! Banker refills pot to $200M.`, "money");
-      return { kind: "info", title: "Donor Ball!", text: `You collected ${formatMoney(pot)} from the Donor Ball pile! Banker replenishes it with $200M.` };
+      return { kind: "info", big: true, title: "Donor Ball!", text: `You collected ${formatMoney(pot)} from the Donor Ball pile! Banker replenishes it with $200M.` };
     }
     if (tile.corner === "audit") {
       const fee = (player.approval >= 5 ? 40 : player.approval >= 0 ? 70 : 100) * (player.team?.includes("counsel") ? .5 : 1);
@@ -588,7 +588,7 @@ export function resolveLanding(state, player) {
         : "Nobody is paying campaign fees here while the news lasts.";
       return { kind: "info", title: `${prop.name}: No Fee`, text: `${owner.name} holds this endorsement. ${why}` };
     }
-    if(player.shields){player.shields--;return {kind:'info',title:'Protection used',text:'Your campaign avoided a '+formatMoney(rent)+' charge.'}}
+    if(player.shields){player.shields--;addLog(state,`🛡️ Protection saves ${player.name} a ${formatMoney(rent)} charge at ${prop.name}.`,'special');return {kind:'info',title:'Protection used',text:'Your campaign avoided a '+formatMoney(rent)+' charge.'}}
     return {
       kind: "pay_rent",
       propertyId: tile.propertyId,

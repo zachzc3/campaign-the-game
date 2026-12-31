@@ -94,17 +94,17 @@ export function junction(s,p,steps,show,go){
  route('Turn back to the',-d)
  route('Cut across to the',d,SIDE*d)
  if(s.options.format!=='grassroots')route('Fly to the',d,SIDE*2,price)
- show({title:'Choose your route · '+BOARD_TILES[corner].fullName,body:`<p>${left} stops remain after the corner. Pick the region you want to campaign in next. Cutting across skips one region and flying skips two. Skipped spaces award no bonuses.</p>`,dismissible:false,buttons:choices})
+ show({title:'Choose your route · '+BOARD_TILES[corner].fullName,body:`<p>${left} stops remain after the corner. Pick the region you want to campaign in next. Cutting across skips one region and flying skips two. Skipped spaces award no bonuses.</p>`,dismissible:false,backdropCls:'docked',buttons:choices})
 }
 export function stop(s,p,l,show,done){
  const pick=(label,apply,disabled=false)=>({label,disabled,onClick:()=>{apply();addLog(s,p.name+' • '+label);done()}})
  if(l.kind==='airport'){
    const choices=airfields(p).map(a=>pick(a.name+' · $'+a.cost+'M',()=>{p.cash-=a.cost;p.position=a.index},p.cash<a.cost||s.options.format==='grassroots'))
-   show({title:l.title,body:'Fly directly to another airport or stay here. Flying ends this move without collecting a payday.',dismissible:false,buttons:[...choices,pick('Stay here',()=>{})]})
+   show({title:l.title,body:'Fly directly to another airport or stay here. Flying ends this move without collecting a payday.',dismissible:false,backdropCls:'docked',buttons:[...choices,pick('Stay here',()=>{})]})
  }else if(l.kind==='convention'){
-   show({title:'National Convention',body:'Pick your convention bonus.',dismissible:false,buttons:[pick('Rally · +3 approval',()=>p.approval+=3),pick('Organize · +2 trade permits',()=>p.tradePermits+=2),pick('Coalition support · +1 Protest',()=>p.protestCards++)]})
+   show({title:'National Convention',body:'Pick your convention bonus.',dismissible:false,backdropCls:'docked',buttons:[pick('Rally · +3 approval',()=>p.approval+=3),pick('Organize · +2 trade permits',()=>p.tradePermits+=2),pick('Coalition support · +1 Protest',()=>p.protestCards++)]})
  }else if(l.kind==='hearing'){
-   show({title:'Congressional Investigation',body:'Resolve a campaign finance inquiry.',dismissible:false,buttons:[pick('Hire counsel · $50M',()=>p.cash-=50,p.cash<50),pick('Testify · −2 approval',()=>p.approval-=2),pick('Use a pardon',()=>p.pardonCards--,!p.pardonCards)]})
+   show({title:'Congressional Investigation',body:'Resolve a campaign finance inquiry.',dismissible:false,backdropCls:'docked',buttons:[pick('Hire counsel · $50M',()=>p.cash-=50,p.cash<50),pick('Testify · −2 approval',()=>p.approval-=2),pick('Use a pardon',()=>p.pardonCards--,!p.pardonCards)]})
  }else return false
  return true
 }

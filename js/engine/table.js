@@ -69,11 +69,11 @@ export function tableLanding(s,p,tile){
    return {kind:'convention'}
  }
  if(tile.corner==='jail'){
-   if(p.shields){p.shields--;return {kind:'info',title:'Congressional Investigation',text:'Protection clears your case.'}}
+   if(p.shields){p.shields--;addLog(s,'🛡️ Protection clears '+p.name+' of an investigation.','special');return {kind:'info',title:'Congressional Investigation',text:'Protection clears your case.'}}
    if(p.isAI){if(p.cash>=50)p.cash-=50;else p.approval-=2}
    return {kind:'hearing'}
  }
- if(tile.type==='leak'&&p.shields){p.shields--;return {kind:'info',title:'Scandal blocked',text:'Protection kept this story out of the press.'}}
+ if(tile.type==='leak'&&p.shields){p.shields--;addLog(s,'🛡️ Protection keeps a scandal about '+p.name+' out of the press.','special');return {kind:'info',title:'Scandal blocked',text:'Protection kept this story out of the press.'}}
 }
 export function airfields(p){
  return BOARD_TILES.flatMap((t,i)=>t.type==='airport'&&i!==p.position?[{index:i,name:t.label,cost:costOfFlight(p)}]:[])
