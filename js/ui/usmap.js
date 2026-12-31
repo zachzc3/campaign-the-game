@@ -70,7 +70,7 @@ export function renderUSMapSVG(state, interactive = true) {
     if (pos && !isCallout) {
       labels.push(
         `<g class="us-label" data-label="${code}" pointer-events="none">
-          <text x="${pos[0]}" y="${pos[1]}" text-anchor="middle" font-size="${st.ev >= 20 ? 12 : 10}" font-weight="800" fill="${labelFill}" stroke="${labelFill === "#ffffff" ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.65)"}" stroke-width="2" paint-order="stroke">${code}<tspan class="label-ev"> ${state.options?.tabletop && ownedCount ? votes(state,code) : st.ev}</tspan></text>
+          <text x="${pos[0]}" y="${pos[1]-2}" text-anchor="middle" font-size="17" font-weight="800" fill="${labelFill}" stroke="${labelFill === "#ffffff" ? "rgba(0,0,0,0.35)" : "rgba(255,255,255,0.65)"}" stroke-width="2" paint-order="stroke">${code}<tspan class="label-ev" x="${pos[0]}" dy="15" font-size="14" font-weight="700">${state.options?.tabletop && ownedCount ? votes(state,code) : st.ev}</tspan></text>
         </g>`
       );
     }
@@ -96,8 +96,8 @@ export function renderUSMapSVG(state, interactive = true) {
     }
     return `
       <g class="us-state-callout ${interactive ? "interactive" : ""} ${getStoryIn(state, code) ? "in-news" : ""}" data-state="${code}">
-        <rect x="${x}" y="${y}" width="54" height="20" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1.2"></rect>
-        <text x="${x + 27}" y="${y + 13.5}" text-anchor="middle" font-size="9.5" font-weight="800" fill="${textFill}" stroke="${textFill === "#ffffff" ? "rgba(0,0,0,0.28)" : "rgba(255,255,255,0.65)"}" stroke-width="1.8" paint-order="stroke">${code}<tspan class="label-ev"> ${state.options?.tabletop && ownedCount ? votes(state,code) : st.ev}</tspan></text>
+        <rect x="${x}" y="${y}" width="54" height="25" rx="5" fill="${fill}" stroke="${stroke}" stroke-width="1.2"></rect>
+        <text x="${x + 27}" y="${y + 18}" text-anchor="middle" font-size="15" font-weight="800" fill="${textFill}" stroke="${textFill === "#ffffff" ? "rgba(0,0,0,0.28)" : "rgba(255,255,255,0.65)"}" stroke-width="1.8" paint-order="stroke">${code}<tspan class="label-ev"> ${state.options?.tabletop && ownedCount ? votes(state,code) : st.ev}</tspan></text>
         <title>${st.name} (${st.ev} EV) — ${ownedCount}/${props.length} props</title>
       </g>
     `;

@@ -3176,8 +3176,8 @@ button:disabled {
 /* Phone map: the map is about 360px wide, so drop the vote counts and enlarge the state codes */
 @media(max-width:820px){
  .mobile-map-card .label-ev{display:none}
- .mobile-map-card .us-label text{font-size:22px;stroke-width:3px}
- .mobile-map-card .us-state-callout text{font-size:19px;transform:translateY(3px)}
+ .mobile-map-card .us-label text{font-size:22px;stroke-width:3px;transform:translateY(10px)}
+ .mobile-map-card .us-state-callout text{font-size:20px;transform:translateY(2px)}
 }
 
 /* Routine choices: a panel beside the board (or along the bottom on small screens) instead of a full-screen blur */
