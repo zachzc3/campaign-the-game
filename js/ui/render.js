@@ -964,7 +964,7 @@ export function renderGameShell(state, uiState = {}) {
     <header class="topbar">
       <div class="topbar-row">
         <div class="brand">
-          <span style="font-size:22px">🗳️</span>
+          <span class="brand-icon" style="font-size:22px">🗳️</span>
           <div>
             <div class="brand-title">Campaign: The Game</div>
             <div class="brand-sub">${state.options.era||state.options.year||2016} • The Race to ${state.targetEV} EV • ${state.options.compact?"Quick Play":state.options.career?races[state.options.career.stage]:state.options.advanced?formats[state.options.format||"classic"][0]:state.options.mode==="blitz"?"Blitz":"Standard"}</div>
@@ -976,11 +976,12 @@ export function renderGameShell(state, uiState = {}) {
           ${debateIn !== null && state.phase !== "ended" ? `<span class="stat-chip">🎤 Debate in ${debateIn} round${debateIn === 1 ? "" : "s"}</span>` : ""}
           ${dropIn !== null && dropIn > 0 && dropIn <= 10 && state.phase !== "ended" ? `<span class="stat-chip" title="Last place drops out at the start of round ${dropAt}">🗳️ Super Tuesday in ${dropIn} round${dropIn === 1 ? "" : "s"}</span>` : ""}
           ${conventionIn !== null && conventionIn <= 10 && state.phase !== "ended" ? `<span class="stat-chip">🎪 Convention in ${conventionIn} round${conventionIn === 1 ? "" : "s"}</span>` : ""}
-          <span class="stat-chip pot">🎉 Donor Ball: ${formatMoney(state.donorBallPot)}</span>
+          <span class="stat-chip pot">🎉 <span class="chip-extra">Donor </span>Ball: ${formatMoney(state.donorBallPot)}</span>
         </div>
-        <div class="topbar-actions">
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-menu" aria-expanded="${Boolean(uiState.menuOpen)}" aria-controls="topbar-actions">☰ Menu</button>
+        <div class="topbar-actions ${uiState.menuOpen ? "open" : ""}" id="topbar-actions">
           <button class="btn btn-sm btn-ghost" style="color:#fff;border-color:rgba(255,255,255,.3)" id="btn-open-rules">Rules</button>
-          <button class="btn btn-sm btn-ghost" style="color:#fff;border-color:rgba(255,255,255,.3)" id="btn-toggle-mute" aria-label="Toggle sound">${isMuted() ? "🔇" : "🔊"}</button>
+          <button class="btn btn-sm btn-ghost" style="color:#fff;border-color:rgba(255,255,255,.3)" id="btn-toggle-mute" aria-label="Toggle sound">${isMuted() ? "🔇" : "🔊"}<span class="menu-label"> Sound ${isMuted() ? "off" : "on"}</span></button>
           <button class="btn btn-sm btn-crimson" id="btn-new-game">New Game</button>
         </div>
       </div>

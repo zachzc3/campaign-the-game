@@ -2703,8 +2703,8 @@ button:disabled {
     right: 50%;
     left: 50%;
     transform: translateX(-50%);
-    top: 8px; /* over the title, clear of the map, trail and turn dock */
-    bottom: auto;
+    top: auto;
+    bottom: calc(76px + env(safe-area-inset-bottom)); /* just above the turn dock, clear of the title, round and tabs */
     width: min(360px, 92vw);
   }
 }
@@ -3235,3 +3235,23 @@ body:has(.modal-backdrop.docked) [data-turn-action]{opacity:.3;filter:grayscale(
 .compact .square5.property b{overflow-wrap:anywhere;text-wrap:balance}
 .compact .square5.property small{font-size:1.35cqw}
 .compact .square5.property>span{font-size:2.2cqw}
+
+/* Phone header: title and Menu on one line, campaign facts on the next */
+#btn-menu,.menu-label{display:none}
+@media(max-width:820px){
+ .topbar{position:relative;gap:5px}
+ .topbar-row{gap:5px 8px}
+ .brand{flex:1;min-width:0}
+ .brand-icon,.chip-extra{display:none}
+ .brand-sub{font-size:10px}
+ #btn-menu{display:inline-flex;min-height:38px;color:#fff;border-color:#ffffff4d}
+ .menu-label{display:inline;white-space:pre}
+ .topbar-stats{order:3;flex-basis:100%;gap:5px}
+ .stat-chip{font-size:10.5px;padding:3px 7px;white-space:nowrap}
+ .topbar-actions{display:none;position:absolute;top:48px;right:10px;z-index:50;flex-direction:column;width:170px;padding:8px;background:#0f1d36;border:1.5px solid var(--gold);border-radius:10px;box-shadow:0 12px 30px #0009}
+ .topbar-actions.open{display:flex}
+ .topbar-actions .btn{min-height:42px;justify-content:center}
+ /* A choice panel fills the bottom, so the newest message waits at the top until it closes */
+ body:has(.modal-backdrop.docked) #toast-container{top:8px;bottom:auto}
+ body:has(.modal-backdrop.docked) .toast:not(:last-child){display:none}
+}

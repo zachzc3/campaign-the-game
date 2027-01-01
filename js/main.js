@@ -154,6 +154,7 @@ let uiState = {
 
 function init() {
   bindKeyboardShortcuts();
+  bindTopMenu();
   menu();
 }
 function menu(){
@@ -215,6 +216,26 @@ function lesson(i){
   }
   showModal({title:'Training · '+(i+1)+' / '+lessons.length,body:`<progress value="${i+1}" max="5"></progress><h2>${title}</h2><p>${text}</p>`,
     buttons:[{label,cls:'btn-primary',onClick:()=>i===4?guidedCampaign('',true):lesson(i+1)}]});
+}
+
+// On phones Rules, sound and New Game sit behind one Menu button. The open state
+// lives in uiState so a rival's turn redrawing the page doesn't close it.
+function setTopMenu(open) {
+  uiState.menuOpen = open;
+  document.getElementById("topbar-actions")?.classList.toggle("open", open);
+  document.getElementById("btn-menu")?.setAttribute("aria-expanded", String(open));
+}
+
+function bindTopMenu() {
+  // Runs before the buttons' own handlers, so any choice or outside tap closes the menu
+  document.addEventListener("click", (e) => {
+    if (uiState.menuOpen && !e.target.closest("#btn-menu")) setTopMenu(false);
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !uiState.menuOpen) return;
+    setTopMenu(false);
+    document.getElementById("btn-menu")?.focus();
+  });
 }
 
 function bindKeyboardShortcuts() {
@@ -600,6 +621,7 @@ function renderGame() {
   document.getElementById("strategy")?.addEventListener("click", openHQ);
   document.getElementById("path-win")?.addEventListener("click", openPath);
 
+  document.getElementById("btn-menu")?.addEventListener("click", () => setTopMenu(!uiState.menuOpen));
   document.getElementById("btn-open-rules")?.addEventListener("click", openRulesModal);
   document.getElementById("btn-toggle-mute")?.addEventListener("click", () => {
     toggleMute();pauseMusic();
