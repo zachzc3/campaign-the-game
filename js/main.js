@@ -652,7 +652,7 @@ function renderGame() {
 
   appEl.querySelectorAll("[data-dismiss-hint]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      gameState.hintsShown = { ...(gameState.hintsShown || {}), [btn.dataset.dismissHint]: true };
+      gameState.hintsShown = { ...(gameState.hintsShown || {}), [btn.dataset.dismissHint]: gameState.round };
       persist();
       renderGame();
     });
@@ -691,7 +691,10 @@ function renderGame() {
 
   document.getElementById("btn-open-build")?.addEventListener("click", openBuildModal);
   document.getElementById("btn-upgrade-net")?.addEventListener("click", openNetworkingConfirmModal);
-  document.getElementById("btn-open-contest")?.addEventListener("click", openContestModal);
+  document.getElementById("btn-open-contest")?.addEventListener("click", () => openContestModal());
+  appEl.querySelectorAll("[data-contest-tip]").forEach((btn) => {
+    btn.addEventListener("click", () => openContestModal(btn.dataset.contestTip));
+  });
   document.getElementById("btn-open-trade")?.addEventListener("click", openTradeModal);
   document.getElementById("btn-open-props")?.addEventListener("click", () => openMyPropertiesModal());
   document.getElementById("btn-use-inspire")?.addEventListener("click", () => {
@@ -2304,11 +2307,12 @@ function finishBotRoll(player, isDoubles, recap) {
 }
 
 // ==================== CONTESTS ====================
-function openContestModal() {
+// firstId: an endorsement to list first, such as the one a tip suggested
+function openContestModal(firstId = null) {
   const player = getCurrentPlayer(gameState);
   showModal({
     title: "⚔️ Contest an Endorsement",
-    body: renderContestBody(gameState, player),
+    body: renderContestBody(gameState, player, firstId),
     wide: true,
     buttons: [{ label: "Cancel", cls: "btn-ghost" }],
     onMount: (el) => {

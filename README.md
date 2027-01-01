@@ -34,6 +34,7 @@ node tests/advanced.mjs
 node tests/opening.mjs
 node tests/auction.mjs
 node tests/casual.mjs
+node tests/hint.mjs
 ```
 
 ## How to Win

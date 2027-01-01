@@ -70,6 +70,7 @@ import {
   getContestCost,
   getContestOdds,
   getContestTargets,
+  suggestContest,
   previewContest,
 } from "../engine/contest.js";
 import { renderUSMapSVG } from "./usmap.js";
@@ -640,6 +641,22 @@ function getActiveGuidedHint(state, current) {
   return null;
 }
 
+// Late in a stalled game, point at the one contest most likely to break it open.
+// Closing the tip hides it for five rounds.
+function getContestTip(state, current) {
+  if (state.options?.guidedHints === false || current.isAI) return null;
+  const closed = state.hintsShown?.contest;
+  if (closed && state.round - closed < 5) return null;
+  const pick = suggestContest(state, current);
+  if (!pick) return null;
+  const name = stopState(PROPERTY_MAP[pick.propertyId]).name;
+  const owner = getPlayerById(state, pick.ownerId).name;
+  return {
+    propertyId: pick.propertyId,
+    text: `⚔️ ${pick.wins ? `Contest ${name} to reach ${state.targetEV}.` : `Few stops are left. Contest ${owner} for ${name} to gain ${pick.gain} EV.`} ${Math.round(pick.odds * 100)}% chance, costs ${formatMoney(pick.cost)} and ${CONTEST_APPROVAL_COST} approval.`,
+  };
+}
+
 function getBuildActionInfo(state, player) {
   if (player.isAI || state.phase === "ended") {
     return { enabled: false, label: "🏗️ Build Centers", sub: "", tooltip: "Wait for your turn", hint: "" };
@@ -941,16 +958,20 @@ export function renderGameShell(state, uiState = {}) {
   const buildInfo = getBuildActionInfo(state, current);
   const guidedHint = getActiveGuidedHint(state, current);
   const openingTip = getOpeningTip(state);
+  const contestTip = openingTip || uiState.moving || diceRolling ? null : getContestTip(state, current);
+  const contestTipHTML = contestTip
+    ? `<div class="guided-tip contest-tip"><span>${escapeHtml(contestTip.text)}</span><button type="button" class="btn btn-sm btn-crimson" data-contest-tip="${contestTip.propertyId}">View</button><button type="button" class="guided-tip-close" data-dismiss-hint="contest" aria-label="Dismiss tip">×</button></div>`
+    : "";
   const tipHTML = openingTip
     ? `<div class="guided-tip opening-tip"><span>${escapeHtml(openingTip.text)}</span><button type="button" class="guided-tip-close" data-dismiss-hint="${openingTip.id}" aria-label="Dismiss tip">×</button></div>`
-    : "";
+    : contestTipHTML;
   // In Guided play an action stays hidden until it can be used
   const gradual = Boolean(state.options.gradual);
   const showBuild = !gradual || buildInfo.enabled || getCompletedSets(state, current.id).length > 0;
   const showNet = !gradual || current.laps >= 1;
   const hintHTML = guidedHint
     ? `<div class="guided-tip"><span>${escapeHtml(guidedHint.text)}</span><button type="button" class="guided-tip-close" data-dismiss-hint="${guidedHint.id}" aria-label="Dismiss tip">×</button></div>`
-    : "";
+    : contestTipHTML;
 
   const diceBoxHTML = `
     <div class="dice-box" title="${diceStale ? "Your turn — roll the dice" : `Last roll: ${d1} + ${d2}${d3 ? " + " + d3 : ""}`}">
@@ -1421,7 +1442,7 @@ export function renderBuildModalBody(state, player) {
 
 const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
 
-export function renderContestBody(state, player) {
+export function renderContestBody(state, player, firstId = null) {
   const targets = getContestTargets(state, player)
     .map((prop) => ({
       prop,
@@ -1429,7 +1450,7 @@ export function renderContestBody(state, player) {
       odds: getContestOdds(state, player, prop.id),
       change: previewContest(state, player, prop.id),
     }))
-    .sort((a, b) => b.check.ok - a.check.ok || b.change[player.id] - a.change[player.id] || b.odds - a.odds);
+    .sort((a, b) => (b.prop.id === firstId) - (a.prop.id === firstId) || b.check.ok - a.check.ok || b.change[player.id] - a.change[player.id] || b.odds - a.odds);
   if (!targets.length) return `<p>No rival endorsements to contest yet.</p>`;
 
   const items = targets

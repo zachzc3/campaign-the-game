@@ -117,6 +117,34 @@ export function getContestTargets(state, player) {
   });
 }
 
+const STALL_OPEN_SHARE = 0.3; // at most this share of endorsements still open
+const STALL_RESERVE = 500; // cash that must be left after paying for the contest
+const STALL_MIN_ODDS = 0.4; // an even contest is about 44%, since ties go to the defender
+
+// When buying has dried up and the player is flush, the contest most worth trying, or null.
+// A win that reaches the target comes first, then votes gained plus votes taken from a rival.
+export function suggestContest(state, player) {
+  if (getContestBlock(state, player)) return null;
+  const open = PROPERTIES.filter((p) => !state.ownership[p.id].ownerId).length;
+  if (open > PROPERTIES.length * STALL_OPEN_SHARE) return null;
+  const ev = calculatePlayerEV(state, player.id).ev;
+  let best = null;
+  for (const prop of getContestTargets(state, player)) {
+    const check = canContest(state, player, prop.id);
+    if (!check.ok || player.cash - check.cost < STALL_RESERVE) continue;
+    const odds = getContestOdds(state, player, prop.id);
+    if (odds < STALL_MIN_ODDS) continue;
+    const ownerId = state.ownership[prop.id].ownerId;
+    const change = previewContest(state, player, prop.id);
+    const gain = change[player.id];
+    if (gain <= 0) continue;
+    const wins = ev + gain >= state.targetEV;
+    const score = wins ? 1000 + odds : odds * (gain - Math.min(0, change[ownerId]) * 0.6);
+    if (!best || score > best.score) best = { propertyId: prop.id, ownerId, cost: check.cost, odds, gain, wins, score };
+  }
+  return best;
+}
+
 export function contestProperty(state, playerId, propertyId) {
   const attacker = getPlayerById(state, playerId);
   const check = canContest(state, attacker, propertyId);

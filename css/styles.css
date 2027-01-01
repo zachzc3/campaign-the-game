@@ -3255,3 +3255,6 @@ body:has(.modal-backdrop.docked) [data-turn-action]{opacity:.3;filter:grayscale(
  body:has(.modal-backdrop.docked) #toast-container{top:8px;bottom:auto}
  body:has(.modal-backdrop.docked) .toast:not(:last-child){display:none}
 }
+.contest-tip{margin-bottom:8px}
+.contest-tip .btn{flex:none}
+.contest-tip span{flex:1}
