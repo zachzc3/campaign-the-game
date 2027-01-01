@@ -21,7 +21,7 @@ export function cover(saved){
     <h1>Campaign<span>The Game</span></h1>
     <p>Win endorsements. Flip states. Take the White House.</p>
     ${saved?'<button id="resume">Continue campaign →</button>':''}
-    <button id="quick">Quick Play →<em>40 stops · Combined states · First to 270</em></button>
+    <button id="quick">Quick Play →<em>40 stops · 30 rounds · First to 270</em></button>
     <button id="custom">Full Campaign · 270 votes<em>Custom rules · Advanced adds staff and polls</em></button>
     <div class="play-pair"><button id="online">Online · Beta</button><button id="learn">Learn to Play</button></div>
     <button id="daily">Daily Challenge<em>Race to 270 · resets at 00:00 UTC</em></button>

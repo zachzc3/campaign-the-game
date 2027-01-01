@@ -109,8 +109,8 @@ export function stop(s,p,l,show,done){
  }else return false
  return true
 }
-export const rulebook=compact=>compact?
- `<h3>Quick Play · 40 stops</h3><p>First to 270 of 538 electoral votes wins. No round limit. Each shared stop awards all its states together. For example, Maine, New Hampshire and Vermont are one endorsement worth 11 votes.</p>
+export const rulebook=(options={})=>options.compact?
+ `<h3>Quick Play · 40 stops</h3><p>First to 270 of 538 electoral votes wins. ${options.electionRound?`If nobody gets there, the most votes after round ${options.electionRound} wins.`:'No round limit.'} Each shared stop awards all its states together. For example, Maine, New Hampshire and Vermont are one endorsement worth 11 votes.</p>
  <p>Roll the white and blue dice to move. The gold die adds a campaign event. Move clockwise by the full roll, continuing around every corner. Buy endorsements, build on complete sets and contest rival stops.</p>`:`<h3>Tabletop · 80 stops</h3><p>Move with two white dice and the blue travel die. Only the white dice count for doubles. The gold Campaign Die gives $50M, +2 approval, a free ±3 charter, protection from a harmful news card, scandal or charge, a news draw, or an immediate career power.</p>
 <p>Paydays are doubled on this board. <strong>Super Tuesday</strong> (campaigns of 40 rounds or more): at the start of round 30 the candidate in last place drops out. With four players, the first drop-out comes at round 20. Their endorsements open up again and their leftover cash is split between the remaining campaigns, so the last two race to 270.</p>
 <p>Choose your route at each corner: keep going, turn back to the last region, cut across to skip a region, or fly. Pass Campaign HQ for income, with at least 40 walking steps between repeat paydays. Choose an airport flight for $100M, $75M, $50M or free depending on your vehicle. No paid flights in Grassroots.</p>

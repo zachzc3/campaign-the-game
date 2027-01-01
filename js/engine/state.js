@@ -418,6 +418,9 @@ export function previewStateControl(state, propertyId, playerId) {
   return control;
 }
 
+// Quick Play holds Election Day after this round if nobody has reached 270
+export const QUICK_PLAY_ROUNDS = 30;
+
 // Rounds still to play before Election Day, counting the current one (Infinity when off)
 export function getRoundsLeft(state) {
   const limit = state.options?.electionRound || 0;

@@ -29,6 +29,7 @@ import {
   formatMoney,
   getCurrentPlayer,
   checkVictory,
+  QUICK_PLAY_ROUNDS,
   drawStartingOffers,
   getApprovalTier,
   getNetworkingIncome,
@@ -200,7 +201,7 @@ function guidedCampaign(seed='',compact=false){
   setupOptions={...DEFAULT_OPTIONS,...GUIDED_OPTIONS,seed,guided:true,guidedHints:true};
   if(compact){
     setupPlayers.pop();
-    Object.assign(setupOptions,{compact:true,tabletop:true,electionRound:0,runningMates:false});
+    Object.assign(setupOptions,{compact:true,tabletop:true,electionRound:QUICK_PLAY_ROUNDS,runningMates:false});
   }
   startGame();
 }
@@ -877,7 +878,7 @@ function getTileHelp(tile) {
   if(gameState.options.tabletop){
     if(tile.type==='airport')return 'Fly to any other airport for $100M, $75M, $50M or free with the presidential jet.';
     if(tile.type==='news')return 'Draw a Breaking News card. Your finances or approval may change.';
-    if(tile.type==='corner')return rulebook(gameState.options.compact);
+    if(tile.type==='corner')return rulebook(gameState.options);
   }
   if (tile.type === "corner") {
     if (tile.corner === "fec") return `FEC Quarter. Collect Networking income (${formatMoney(NETWORKING_INCOME[0] * paydayMultiplier(gameState))} to ${formatMoney(NETWORKING_INCOME.at(-1) * paydayMultiplier(gameState))}). Build on any complete set.`;
@@ -1428,10 +1429,8 @@ function onHumanRoll() {
 
         const afterLanding = () => {
           persist();
-          if (gameState.phase === "ended") {
-            return openElectionNight();
-          }
-          renderGame();
+          renderGame(); // before Election Night, so the final board shows the winning purchase
+          if (gameState.phase === "ended") return openElectionNight();
         };
 
         presentLandingModal(player, landing, ()=>localEvent(gameState,player,showModal,afterLanding));
@@ -2743,7 +2742,7 @@ function openVictoryModal() {
 
 function openRulesModal() {
   if(gameState?.options.tabletop||(!gameState&&setupOptions.tabletop!==false)){
-    return showModal({title:"Tabletop · Rulebook",body:rulebook(gameState?.options.compact)+"<p>Win by reaching the target or leading on Election Day. Ties go to higher approval, then more cash. Buy endorsements, trade, contest rival states and build on complete coalitions.</p><p>In Advanced play hire staff, take part in timed debates and resolve investigations. Use the Wire to review events.</p>"});
+    return showModal({title:"Tabletop · Rulebook",body:rulebook(gameState?.options)+"<p>Win by reaching the target or leading on Election Day. Ties go to higher approval, then more cash. Buy endorsements, trade, contest rival states and build on complete coalitions.</p><p>In Advanced play hire staff, take part in timed debates and resolve investigations. Use the Wire to review events.</p>"});
   }
   showModal({
     title: "Campaign: The Game — Rulebook",

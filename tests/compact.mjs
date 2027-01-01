@@ -60,3 +60,22 @@ delete globalThis.localStorage
 assert.equal(resumed.players[0].direction,1)
 assert.equal(resumed.players[0].turnAt,undefined)
 assert.ok(!resumed.decks.special.includes('spec_donor_jump'))
+
+// With nobody at 270, Quick Play ends after its last round and the leader wins.
+import {QUICK_PLAY_ROUNDS,getStandings} from '../js/engine/state.js'
+import {advanceTurn} from '../js/engine/rules.js'
+import {rulebook} from '../js/ui/table.js'
+const timed=createGameState(seats,{tabletop:true,compact:true,electionRound:QUICK_PLAY_ROUNDS,runningMates:false})
+timed.phase='rolling'
+timed.round=QUICK_PLAY_ROUNDS-1
+timed.turnIndex=timed.players.length-1
+advanceTurn(timed)
+assert.equal(timed.round,QUICK_PLAY_ROUNDS)
+assert.equal(timed.phase,'rolling')
+timed.turnIndex=timed.players.length-1
+advanceTurn(timed)
+assert.equal(timed.phase,'ended')
+assert.equal(timed.endReason,'election_day')
+assert.equal(timed.winnerId,getStandings(timed)[0].p.id)
+assert.match(rulebook(timed.options),/after round 30/)
+assert.match(rulebook({compact:true,electionRound:0}),/No round limit/)
