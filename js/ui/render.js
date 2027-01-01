@@ -603,6 +603,7 @@ function getActiveGuidedHint(state, current) {
   const lesson = [
     state.options.compact ? "Roll and move clockwise around the board. Select a state to inspect its endorsement." :
     "Roll normally or use Campaign Actions to preview stops and charter a detour. Select a state on the map to inspect endorsements.",
+    state.options.compact ? "Check the EV preview before buying. One endorsement wins every state on its stop." :
     "Check the EV preview before buying. A multi-endorsement state pays no votes while any office is open.",
     "Open Campaign HQ for your career power or a donor decision. Approval affects contests and can change prices."
   ][state.round - 1];

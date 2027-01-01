@@ -31,9 +31,9 @@
       "./js/engine/rules.js":"./js/engine/rules.js?v=54",
       "./js/data/properties.js":"./js/data/properties.js?v=54",
       "./js/data/table.js":"./js/data/table.js?v=56",
-      "./js/edition.js":"./js/edition.js?v=57",
+      "./js/edition.js":"./js/edition.js?v=58",
       "./js/engine/state.js":"./js/engine/state.js?v=57",
-      "./js/ui/render.js":"./js/ui/render.js?v=57",
+      "./js/ui/render.js":"./js/ui/render.js?v=58",
       "./js/ui/table.js":"./js/ui/table.js?v=57"
     }}
   </script>
@@ -56,7 +56,7 @@
       startup.querySelector('button').hidden = false;
     }
     const slowLoad = setTimeout(() => showRetry('Still loading… You can wait or try again.'), 12000);
-    import('./js/main.js?d=57').catch(error => {
+    import('./js/main.js?d=58').catch(error => {
       console.error('Campaign failed to start', error);
       showRetry('The game could not load. Check your connection and try again.');
     }).finally(() => clearTimeout(slowLoad));

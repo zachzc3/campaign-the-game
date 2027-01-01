@@ -79,3 +79,15 @@ assert.equal(timed.endReason,'election_day')
 assert.equal(timed.winnerId,getStandings(timed)[0].p.id)
 assert.match(rulebook(timed.options),/after round 30/)
 assert.match(rulebook({compact:true,electionRound:0}),/No round limit/)
+
+// Training quotes real Quick Play numbers.
+import {lessons} from '../js/edition.js'
+import {PROPERTY_MAP} from '../js/data/properties.js'
+selectBoard(true,true)
+const stop=code=>PROPERTIES.find(x=>x.members.includes(code))
+assert.ok(lessons[1][1].includes('$'+PROPERTY_MAP[stop('MD').id].cost+'M'))
+assert.ok(lessons[1][1].includes(stopState(stop('MD')).ev+' electoral votes'))
+assert.equal(stopState(stop('ME')).ev,11)
+assert.ok(lessons[2][1].includes('you now have '+(stopState(stop('CT')).ev+stopState(stop('ME')).ev)))
+assert.equal(STATES.ME.ev,4)
+assert.ok(lessons[4][1].includes('round '+QUICK_PLAY_ROUNDS))

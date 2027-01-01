@@ -208,13 +208,13 @@ function guidedCampaign(seed='',compact=false){
 function lesson(i){
   const [title,text,label]=lessons[i];
   if(i===2){
-    const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Maryland (10 EV) and buy the Florida Governor. Miami and Orlando are still open. What is your new vote total?</p>${retry?'<p>Florida’s 29 votes go to whoever holds two of its three offices, and you hold one. Try again.</p>':''}`,buttons:[
-      {label:'39 EV',onClick:()=>quiz(true)},
-      {label:'10 EV',cls:'btn-primary',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,onClick:()=>lesson(3)}]})}]});
+    const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Connecticut (7 EV) and buy Maine + New Hampshire + Vermont (11 EV). What is your new vote total?</p>${retry?'<p>That counts only Maine’s 4 votes. One purchase wins all three states. Try again.</p>':''}`,buttons:[
+      {label:'11 EV',onClick:()=>quiz(true)},
+      {label:'18 EV',cls:'btn-primary',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,onClick:()=>lesson(3)}]})}]});
     return quiz();
   }
   showModal({title:'Training · '+(i+1)+' / '+lessons.length,body:`<progress value="${i+1}" max="5"></progress><h2>${title}</h2><p>${text}</p>`,
-    buttons:[{label,cls:'btn-primary',onClick:()=>i===4?guidedCampaign():lesson(i+1)}]});
+    buttons:[{label,cls:'btn-primary',onClick:()=>i===4?guidedCampaign('',true):lesson(i+1)}]});
 }
 
 function bindKeyboardShortcuts() {

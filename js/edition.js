@@ -29,12 +29,13 @@ export function cover(saved){
     </section><aside><svg aria-hidden="true" viewBox="0 0 976 595">${Object.entries(STATE_PATHS).map(([k,d],i)=>`<path d="${d}" style="--delay:${i*.09}s"/>`).join('')}</svg>
     <small>50 STATES &amp; D.C. &nbsp; ★ &nbsp; 538 ELECTORAL VOTES</small></aside></main>`
 }
+// Training teaches Quick Play, and its last step starts a Quick Play game.
 export const lessons=[
- ['On the trail','Roll two white dice and the blue travel die to move. The gold die adds a bonus or news. At each corner choose your route: keep going, turn back, cut across or fly.','Roll 7 →'],
- ['Win a state','You land in Maryland. Its only endorsement costs $110M and wins all 10 votes in 2016.','Buy Maryland →'],
- ['Big states','Florida has three endorsements: the governor and the mayors of Miami and Orlando. Hold two of them and all 29 votes are yours. Every state is winner-take-all.','Inspect a rival stop →'],
- ['Pay a charge','Landing on a rival’s office costs cash. A Protest can cancel the charge. Complete a color set to build centers and raise charges.','Reach a debate →'],
- ['Face the voters','Bid campaign funds in debates to boost approval. The whole country is open from turn one. Reach 270 electoral votes or lead after round 60.','Start guided campaign →']
+ ['On the trail','Roll two white dice and the blue die, then move clockwise by the total. The gold die adds a bonus or news.','Roll 7 →'],
+ ['Win a stop','You land on Maryland + Delaware + Washington D.C. One endorsement costs $190M and wins all three, worth 16 electoral votes. If you pass, it can go to auction.','Buy for $190M →'],
+ ['Shared stops','One purchase wins every state on the stop. Maine, New Hampshire and Vermont add 11 votes together, so you now have 18.','Visit a rival stop →'],
+ ['Pay a charge','Landing on a rival’s stop costs cash. A Protest can cancel the charge. Own every stop of one color to build centers and raise your charges. From round 4 you can also contest a rival’s stop to take it.','Reach a debate →'],
+ ['Face the voters','Every 10 rounds, bid campaign cash in a debate. The top bid gains approval, which can lower prices and help in contests. First to 270 electoral votes wins. If nobody gets there, the most votes after round 30 wins.','Start Quick Play →']
 ]
 export function portrait(p,x){
   const i=['brawler','showstopper','dealmaker','hometown','builder','bigshot'].indexOf(x.id)
