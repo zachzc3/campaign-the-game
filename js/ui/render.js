@@ -327,6 +327,7 @@ export function renderRouteBody(state, player, fork, steps) {
 
 export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, uiState = {}) {
   const count = setupPlayers.length;
+  const fixedField = setupOptions.advanced && setupOptions.format === "king"; // that format always has four
   const activePreset = uiState.activePreset || "";
   const advancedOpen = Boolean(uiState.advancedOpen);
   const playerCards = setupPlayers
@@ -337,7 +338,9 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
         <div class="setup-player" style="--player-color: ${color.hex}">
           <div class="setup-player-head">
             <span>Candidate ${idx + 1}</span>
-            <span style="color:${color.hex}">● ${color.name}</span>
+            <span class="setup-player-tag"><span style="color:${color.hex}">● ${color.name}</span>${
+              idx && !fixedField ? `<button type="button" class="remove-player" data-remove-player="${idx}" aria-label="Remove candidate ${idx + 1}" title="Remove">×</button>` : ""
+            }</span>
           </div>
           ${p.isAI ? "" : `<select data-character="${idx}" aria-label="Choose a character">
             <option value="">Custom candidate</option>
@@ -418,11 +421,6 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
             <div style="font-size:12px;color:var(--muted)">Play solo vs. AI bots or local pass-and-play</div>
           </div>
           <div class="setup-control-pills">
-            <div class="count-pills">
-              ${[2, 3, 4]
-                .map((n) => `<button class="pill-btn ${count === n ? "active" : ""}" data-player-count="${n}">${n} Players</button>`)
-                .join("")}
-            </div>
             <div class="count-pills setup-presets">
               <button class="pill-btn ${activePreset === "classic" ? "active" : ""}" data-preset="classic" title="Standard 270 EV race with all core mechanics">🏛️ Classic 270</button>
               <button class="pill-btn ${activePreset === "blitz" ? "active" : ""}" data-preset="blitz" title="45-round race to 270 with 3 starter endorsements and Fast speed">⚡ Blitz</button>
@@ -548,10 +546,21 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
           </div>
         </details>
 
-        <div class="players-grid">${playerCards}</div>
+        <div class="players-grid">${playerCards}${
+          count < PLAYER_COLORS.length
+            ? `<div class="add-player">
+                <strong>＋ Add a player</strong>
+                <div class="add-player-choices">
+                  <button type="button" class="btn btn-navy" data-add-player="human">👤 Human</button>
+                  <button type="button" class="btn btn-navy" data-add-player="ai">🤖 AI rival</button>
+                </div>
+                <small>${count === 1 ? "Add at least one opponent to start." : `${count} of ${PLAYER_COLORS.length} seats filled`}</small>
+              </div>`
+            : ""
+        }</div>
 
         <div class="start-bar">
-          <button class="btn btn-primary btn-lg" id="btn-start-game">Launch Campaign →</button>
+          <button class="btn btn-primary btn-lg" id="btn-start-game" ${count < 2 ? 'disabled title="Add at least one opponent first"' : ""}>Launch Campaign →</button>
           <div class="start-bar-secondary">
             <button class="btn btn-ghost" id="btn-open-decks">Customize Decks (${setupOptions.disabledCards.length ? `${setupOptions.disabledCards.length} off` : "All on"})</button>
             <button class="btn btn-ghost" id="btn-open-rules">Read Rulebook</button>

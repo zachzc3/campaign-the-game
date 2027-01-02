@@ -134,7 +134,15 @@ const toastContainer = document.getElementById("toast-container");
 // Bots left unnamed take their personality's name when the race begins
 const newBot = (careerId) => ({ name: "", isAI: true, careerId, personalityId: "random" });
 
-let setupPlayers = [{ name: "You", isAI: false, careerId: "senator" }, newBot("tech_mogul"), newBot("military_leader")];
+const freePlayerName = (seat) => {
+  let n = seat + 1;
+  while (setupPlayers.some((p) => p.name === `Player ${n}`)) n++;
+  return `Player ${n}`;
+};
+
+// Custom setup starts with just you. Everyone else is added there.
+const soloSetup = () => [{ name: "You", isAI: false, careerId: "senator" }];
+let setupPlayers = soloSetup();
 
 let setupOptions = { ...DEFAULT_OPTIONS, disabledCards: [] };
 
@@ -167,7 +175,7 @@ function menu(){
   appEl.innerHTML=cover(hasSavedGame());
   const button=(id,fn)=>appEl.querySelector('#'+id)?.addEventListener('click',fn);
   button('resume',()=>{renderSetup();document.querySelector('#btn-resume-save')?.click()});
-  button('custom',()=>{if(setupOptions.career||setupOptions.series||setupOptions.guided)setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};renderSetup()});
+  button('custom',()=>{if(setupOptions.career||setupOptions.series||setupOptions.guided){setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};setupPlayers=soloSetup()}renderSetup()});
   button('quick',()=>guidedCampaign('',true));
   button('daily',()=>guidedCampaign('daily-'+new Date().toISOString().slice(0,10)));
   button('learn',()=>lesson(0));
@@ -349,13 +357,24 @@ function renderSetup() {
     renderSetup();
   });
 
-  appEl.querySelectorAll("[data-player-count]").forEach((btn) => {
+  appEl.querySelectorAll("[data-add-player]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const n = Number(btn.dataset.playerCount);
-      const botCareers = ["senator", "tech_mogul", "military_leader", "public_organizer"];
-      while (setupPlayers.length < n) setupPlayers.push(newBot(botCareers[setupPlayers.length]));
-      if (setupPlayers.length > n) setupPlayers.length = n;
+      const seat = setupPlayers.length;
+      const unused = (list, taken) => list.find((x) => !taken.includes(x));
+      const careerId = unused(["tech_mogul", "military_leader", "public_organizer", "senator"], setupPlayers.map((p) => p.careerId));
+      const piece = unused([0, 1, 2, 3], setupPlayers.map((p, i) => p.piece ?? i));
+      setupPlayers.push({ ...(btn.dataset.addPlayer === "ai" ? newBot(careerId) : { name: freePlayerName(seat), isAI: false, careerId }), piece });
       renderSetup();
+      appEl.querySelector(`[data-setup-type="${seat}"]`).focus({ preventScroll: true });
+    });
+  });
+  appEl.querySelectorAll("[data-remove-player]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      // Everyone after this seat moves up one, so pin the pieces they were shown with
+      setupPlayers.forEach((p, i) => (p.piece ??= i));
+      setupPlayers.splice(Number(btn.dataset.removePlayer), 1);
+      renderSetup();
+      appEl.querySelector("[data-add-player]").focus({ preventScroll: true });
     });
   });
 
@@ -424,7 +443,10 @@ function renderSetup() {
     sel.addEventListener("change", () => {
       const p = setupPlayers[Number(sel.dataset.setupType)];
       p.isAI = sel.value === "ai";
-      if (p.isAI) p.personalityId ||= "random";
+      if (p.isAI) {
+        p.personalityId ||= "random";
+        if (/^(You|Player \d+)$/.test(p.name)) p.name = ""; // let the bot use its own name
+      } else if (!p.name) p.name = freePlayerName(Number(sel.dataset.setupType));
       renderSetup();
     });
   });

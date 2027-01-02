@@ -3294,3 +3294,14 @@ html{scrollbar-gutter:stable}
 .sidebar-scroll-body{scrollbar-gutter:stable}
 .pc-badges{min-height:44px;align-content:flex-start} /* room for two rows, so a new badge doesn't push the next card */
 .stat-chip{font-variant-numeric:tabular-nums}
+
+/* Custom setup: add and remove candidates */
+.setup-player-tag{display:flex;align-items:center;gap:8px}
+.remove-player{width:28px;height:28px;border:1px solid var(--border);border-radius:50%;background:#fff;color:var(--muted);font-size:18px;line-height:1;cursor:pointer}
+.remove-player:hover{background:#b91c1c;border-color:#b91c1c;color:#fff}
+.add-player{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:170px;padding:16px;border:2px dashed #c9b98e;border-radius:14px;color:var(--navy);text-align:center}
+.add-player strong{font-size:17px}
+.add-player small{color:var(--muted)}
+.add-player-choices{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+#btn-start-game:disabled{opacity:.5;cursor:not-allowed}
+.setup-player-head{min-height:28px}
