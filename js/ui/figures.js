@@ -73,7 +73,8 @@ const PROPS = {
   governor: `<g><path d="M90 212L108 201L126 212Z" fill="#f7f2e2" stroke="${INK}"/><rect x="93" y="213" width="30" height="27" fill="#ece3c8" stroke="${INK}"/><path d="M98 214v25M105 214v25M111 214v25M118 214v25" stroke="#fff" stroke-width="3.4"/><path d="M90 240h36" stroke="#b9ad8c" stroke-width="3"/><path d="M108 201v-10l8 3-8 3" fill="#b91c1c" stroke="${INK}" stroke-width="1"/></g>`,
   civil_rights: `<g transform="translate(9 -6)"><path d="M91 60V186" stroke="#9a7044" stroke-width="4"/><rect x="72" y="34" width="44" height="30" rx="2" transform="rotate(4 94 49)" fill="#fffaf0" stroke="${INK}"/><text x="94" y="54" transform="rotate(4 94 49)" text-anchor="middle" font-size="14" font-weight="900" fill="#1d3f8f">VOTE</text></g>`,
 };
-const BEHIND = new Set(["civil_rights", "populist"]); // props the body stands in front of
+// Props that stay on the floor while their owner moves. Everything else is carried.
+const ON_FLOOR = new Set(["populist", "military_leader", "governor"]);
 
 function person(id, full = true, edits = null) {
   const L = lookOf(id, edits);
@@ -100,7 +101,12 @@ function person(id, full = true, edits = null) {
   if (L.medals) s += `<path d="M67 92h12v3H67zM67 96h12v3H67z" fill="#d9ae3c"/><path d="M69 92v7M73 92v7M77 92v7" stroke="#b3263a" stroke-width="1.8"/><path d="M37 80l11-4M83 80l-11-4" stroke="#d9ae3c" stroke-width="3"/>`;
   else if (id !== "populist") s += `<circle cx="74" cy="93" r="3.3" fill="#fff" stroke="#b91c1c" stroke-width="1.4"/><circle cx="74" cy="93" r="1.2" fill="#1d4ed8"/>`; // campaign pin
   // Arms
-  const arm = (d, x, y) => limb(d, L.coat, 10) + `<circle cx="${x}" cy="${y}" r="5" fill="${L.skin}" ${line}/>`;
+  // Upper arm and forearm are separate groups so the rally poses can bend them. The dot hides the seam at the elbow.
+  const arm = (d, x, y) => {
+    const [shoulder, elbow, hand] = d.slice(1).split("L");
+    const [ex, ey] = elbow.split(" ");
+    return `${limb(`M${shoulder}L${elbow}`, L.coat, 10)}<g class="fig-fore" style="transform-origin:${ex}px ${ey}px">${limb(`M${elbow}L${hand}`, L.coat, 10)}<circle cx="${ex}" cy="${ey}" r="5" fill="${L.coat}"/><circle cx="${x}" cy="${y}" r="5" fill="${L.skin}" ${line}/></g>`;
+  };
   const left = id === "populist" ? arm("M41 84L27 72L24 50", 24, 43) : id === "military_leader" ? arm("M41 84L32 108L33 128", 33, 135) : arm("M41 84L33 108L35 128", 35, 135);
   const right = id === "public_organizer" ? arm("M79 84L90 102L88 92", 88, 88) : id === "civil_rights" ? arm("M79 84L94 104L99 112", 100, 112) : ["representative", "tech_mogul"].includes(id) ? arm("M79 84L89 108L86 124", 85, 130) : arm("M79 84L87 108L87 126", 88, 132);
   // Head
@@ -131,14 +137,18 @@ function person(id, full = true, edits = null) {
     `<path d="M50 39.5Q53 37.5 56.5 39.5M63.5 39.5Q67 37.5 70 39.5" fill="none" stroke="${L.hair}" stroke-width="${L.gender === "woman" ? 1.5 : 1.8}" stroke-linecap="round"/>${eye(53.5)}${eye(66.5)}${lashes}<path d="${nose}" fill="none" stroke="#0005" stroke-width="1.1"/>` +
     `<path d="M54 55Q60 60.5 66 55Q60 57 54 55Z" fill="#fff" stroke="${L.gender === "woman" ? "#a8323c" : "#6d2b28"}" stroke-width="${L.gender === "woman" ? 1.4 : 1}"/>` +
     (GLASSES[L.glasses] || "") +
-    (L.hat === "none" ? HAIR_FRONT[L.hairStyle]?.(L.hair) || "" : (L.hat === "scarf" || L.hairStyle === "bald" ? "" : UNDER_HAT(L.hair)) + HATS[L.hat](L.coat));
+    (L.hat === "none" ? HAIR_FRONT[L.hairStyle]?.(L.hair) || "" : (L.hat === "scarf" || L.hairStyle === "bald" ? "" : UNDER_HAT(L.hair)) + `<g class="fig-hat">${HATS[L.hat](L.coat)}</g>`);
   if (!full) return s + head;
-  const body = `<g transform="translate(0 ${-(L.lift || 0)})">${s}${head}${left}${BEHIND.has(id) ? "" : PROPS[id]}${right}</g>`;
-  return (BEHIND.has(id) ? PROPS[id] : "") + body;
+  const floor = ON_FLOOR.has(id) ? PROPS[id] : "";
+  const sign = id === "civil_rights" ? `<g class="fig-right">${PROPS[id]}</g>` : ""; // held behind the body
+  const carried = floor || sign ? "" : PROPS[id];
+  const shout = id === "public_organizer" ? `<path class="fig-shout" d="M118 58Q124 66 121 76M124 52Q132 66 128 82" fill="none" stroke="#ffd873" stroke-width="3" stroke-linecap="round"/>` : "";
+  const body = `<g transform="translate(0 ${-(L.lift || 0)})"><g class="fig-body">${sign}${s}<g class="fig-head">${head}</g><g class="fig-left">${left}</g><g class="fig-right">${carried}${right}${shout}</g></g></g>`;
+  return id === "populist" ? floor + body : body + floor;
 }
 
 export const figure = (id, edits) =>
-  `<svg class="rally-svg" viewBox="-4 -8 134 256" aria-hidden="true"><ellipse cx="60" cy="241" rx="36" ry="5" fill="#0006"/><g transform="translate(60 241) scale(${LOOKS[id].k}) translate(-60 -241)">${person(id, true, edits)}</g></svg>`;
+  `<svg class="rally-svg fig-${id}" viewBox="-4 -8 134 256" aria-hidden="true"><ellipse cx="60" cy="241" rx="36" ry="5" fill="#0006"/><g transform="translate(60 241) scale(${LOOKS[id].k}) translate(-60 -241)">${person(id, true, edits)}</g></svg>`;
 
 // Elections saved before the candidates had their own faces
 export const OLD_FACES = { brawler: "populist", showstopper: "senator", dealmaker: "tech_mogul", hometown: "representative", builder: "civil_rights", bigshot: "governor" };

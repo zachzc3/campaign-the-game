@@ -79,7 +79,7 @@ export function renderStage(players, ui, fixedField) {
       <div class="rally-floor">${figures}</div>
     </div>
     <div class="rally-card" style="--seat:${color}">
-      <div class="rally-left"><div class="rally-bio">
+      <div class="rally-left"><div class="rally-bio ${ui.justPicked === career.id ? "enter" : ""}">
         <button type="button" class="edit-face" data-edit-look="${career.id}" aria-label="Edit how ${characterOf(career.id).name} looks">${face({ ...savedLook(career.id), id: career.id }, color, 112)}<span>✏️ Edit</span></button>
         <div>
           <h3>${characterOf(career.id).name}</h3>

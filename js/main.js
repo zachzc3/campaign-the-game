@@ -489,7 +489,10 @@ function renderSetup() {
       const seat = uiState.activeSeat;
       const holder = setupPlayers.findIndex((p) => p.careerId === careerId);
       // Someone already runs as this candidate, so switch to their seat instead
-      if (holder >= 0 && setupPlayers[seat].careerId !== careerId) return chooseSeat(holder, `[data-pick-career="${careerId}"]`);
+      if (holder >= 0 && setupPlayers[seat].careerId !== careerId) {
+        uiState.justPicked = careerId;
+        return chooseSeat(holder, `[data-pick-career="${careerId}"]`);
+      }
       const player = setupPlayers[seat];
       const { name, ...rest } = castAs(careerId, seat);
       Object.assign(player, rest, { picked: true }, isStockName(player.name) ? { name } : {});
