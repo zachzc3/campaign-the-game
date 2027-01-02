@@ -37,20 +37,6 @@ export const lessons=[
  ['Pay a charge','Landing on a rival’s stop costs cash. A Protest can cancel the charge. Own every stop of one color to build centers and raise your charges. From round 4 you can also contest a rival’s stop to take it.','Reach a debate →'],
  ['Face the voters','Every 10 rounds, bid campaign cash in a debate. The top bid gains approval, which can lower prices and help in contests. First to 270 electoral votes wins. If nobody gets there, the most votes after round 30 wins.','Start Quick Play →']
 ]
-export function portrait(p,x){
-  const i=['brawler','showstopper','dealmaker','hometown','builder','bigshot'].indexOf(x.id)
-  const skin=['#edb38a','#9b593b','#c88456','#f1bb9a','#794430','#d9a17b'][i]
-  const hair=['#693721','#261822','#eee1c5','#a75425','#302020','#544338'][i]
-  const slogan=['Fight for every vote','A voice that carries','Common ground, real results','Home comes first','Build for tomorrow','Think big, win big'][i]
-  return `<svg width="78" height="78" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="39" fill="${p.color}"/>
-  <path fill="${hair}" d="M18 50V29Q18 4 40 6T62 29V${i%2?56:40}Z"/>
-  <path fill="#192944" d="M11 66Q40 38 69 66Q40 92 11 66"/><path fill="white" d="M28 52H52L40 73Z"/>
-  <rect x="22" y="15" width="36" height="42" rx="17" fill="${skin}"/>
-  <path fill="${hair}" d="M20 31Q16 5 41 8Q63 9 60 30L${30+i*4} 18Z"/>
-  <path stroke="#241b22" stroke-width="3" stroke-linecap="round" d="M32 33v1M48 33v1"/>
-  <path stroke="#68322b" fill="none" stroke-width="2" d="M34 44q6 ${i+1} 12 0"/>
-  ${i===2||i===4?'<g stroke="#192944" fill="none"><circle cx="32" cy="34" r="6"/><circle cx="48" cy="34" r="6"/><path d="M38 34h4"/></g>':''}</svg><div class="slogan">${slogan}</div>`
-}
 export function records(){
   try{return JSON.parse(localStorage.getItem('race.records')||'[]')}catch{return []}
 }

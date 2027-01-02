@@ -80,8 +80,7 @@ import { aiDebateBid, holdDebate } from "./engine/debate.js";
 import { aiChooseGoal, chooseGoal, dealGoals, getGoal, swapGoal } from "./engine/goals.js";
 import { getLine, getPersonality } from "./engine/personality.js";
 import { isUnlocked } from "./engine/opening.js";
-import { characterOf } from "./ui/stage.js";
-import { cast, pieces, powers, usePower, forecast, pathToWin } from "./engine/campaign.js";
+import { cast, characterOf, pieces, powers, usePower, forecast, pathToWin } from "./engine/campaign.js";
 import { tileAfter, forkAhead, getRouteOptions } from "./engine/routes.js";
 import {
   aiBuyStartingOffers,
@@ -124,6 +123,7 @@ import {
   renderStateInspector,
   renderTickets,
 } from "./ui/render.js";
+import { face, faceOf } from "./ui/figures.js";
 import { renderEvChartSVG } from "./ui/usmap.js";
 import { runElectionNight } from "./ui/electionnight.js";
 import { shutter, playCard, playCash, playDice, playGavel, playStateWin, toggleMute } from "./ui/audio.js";
@@ -132,7 +132,7 @@ const appEl = document.getElementById("app");
 const modalRoot = document.getElementById("modal-root");
 const toastContainer = document.getElementById("toast-container");
 
-// Bots left unnamed take their personality's name when the race begins
+// Bots left unnamed take their candidate's name when the race begins
 const newBot = (careerId) => ({ name: "", isAI: true, careerId, personalityId: "random" });
 
 // The next candidate nobody is running as, with a board piece nobody has
@@ -450,7 +450,7 @@ function renderSetup() {
       if (holder >= 0 && setupPlayers[seat].careerId !== careerId) return chooseSeat(holder, `[data-pick-career="${careerId}"]`);
       const player = setupPlayers[seat];
       const { name, ...rest } = castAs(careerId, seat);
-      Object.assign(player, rest, isStockName(player.name) ? { name } : {});
+      Object.assign(player, rest, { picked: true }, isStockName(player.name) ? { name } : {});
       uiState.justPicked = careerId;
       chooseSeat(seat, `[data-pick-career="${careerId}"]`);
     });
@@ -568,6 +568,8 @@ function startGame() {
     for(const p of gameState.players)Object.assign(options.series.seats[p.index],{name:p.name,personalityId:p.personalityId});
   }
   applyStyle(gameState);
+  // A candidate picked on the stage keeps their own face over the studio portrait
+  for (const p of gameState.players) if (p.brand?.face && setupPlayers[p.index].picked) p.brand.face = p.careerId;
   useStream(gameState.options);
   gameState.started=Date.now();
   uiState.seenCalls=0;
@@ -1043,8 +1045,8 @@ function animateMovePlayer(player, steps, onComplete) {
     const to = target?.getBoundingClientRect();
     if (from && to && to.width) {
       const ghost = target.cloneNode(true);
-      ghost.className = "token flight-piece";
-      ghost.style.cssText += `;left:${to.left}px;top:${to.top}px;--dx:${from.left-to.left}px;--dy:${from.top-to.top}px;--duration:${stepMs}ms`;
+      ghost.className = "token piece flight-piece";
+      ghost.style.cssText += `;width:${to.width}px;height:${to.height}px;left:${to.left}px;top:${to.top}px;--dx:${from.left-to.left}px;--dy:${from.top-to.top}px;--duration:${stepMs}ms`;
       target.style.visibility = "hidden";
       document.body.append(ghost);
       setTimeout(() => { ghost.remove(); target.style.visibility = ""; }, stepMs);
@@ -2757,7 +2759,7 @@ function openVictoryModal() {
     wide: true,
     body: `
       <div class="victory-box">
-        <div class="trophy">🏆</div>
+        <div class="trophy">${winner ? face(faceOf(winner), winner.color, 104) : ""}<span>🏆</span></div>
         <h2>${escapeHtml(winner?.name || "")} ${winner?.name === "You" ? "Win" : "Wins"} · ${escapeHtml(summary.title)}!</h2>
         <p><strong>${howWon}</strong></p>
         <p>${winner?.careerIcon} ${winner?.careerName} • Final cash: ${formatMoney(winner?.cash || 0)} • ${gameState.round} rounds</p>

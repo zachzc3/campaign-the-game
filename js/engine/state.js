@@ -6,7 +6,7 @@ import { STATES, ELECTORAL_VOTES_TO_WIN } from "../data/states.js";
 import { PROPERTIES, PROPERTY_MAP, getSetProperties, getStateProperties } from "../data/properties.js";
 import { BOARD_TILES, CORNER_INDICES } from "../data/board.js";
 import { REGIONS, REGION_OF, getHomeStatePool } from "../data/regions.js";
-import { PERSONALITY_MAP } from "../data/personalities.js";
+import { characterOf } from "./campaign.js";
 import { assignPersonalities } from "./personality.js";
 import { isMateHome, mateEffect, newsEffect } from "./modifiers.js";
 import { isUnlocked } from "./opening.js";
@@ -105,7 +105,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
   const players = playerConfigs.map((cfg, idx) => {
     const career = CAREER_MAP[cfg.careerId];
     const color = PLAYER_COLORS[idx % PLAYER_COLORS.length];
-    const character = PERSONALITY_MAP[personalityIds[idx]]?.name;
+    const character = cfg.isAI && characterOf(career.id).name;
     let name = cfg.name?.trim() || character || `Candidate ${idx + 1}`;
     if (usedNames.has(name)) name += ` ${idx + 1}`;
     usedNames.add(name);

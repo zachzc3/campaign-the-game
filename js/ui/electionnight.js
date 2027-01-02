@@ -1,3 +1,4 @@
+import { face, faceOf } from "./figures.js";
 import { REGION_OF, REGIONS } from "../data/regions.js";
 // Election Night broadcast: states are called one by one before the results screen
 
@@ -37,7 +38,7 @@ export function runElectionNight(state, root, onDone) {
             .map(
               (p) => `
             <div class="en-card" data-en-player="${p.id}" style="--p-color:${p.color}">
-              <div class="en-name">${p.careerIcon} ${escapeHtml(p.name)}</div>
+              <div class="en-name">${face(faceOf(p), p.color, 30)} ${escapeHtml(p.name)}</div>
               <div class="en-ev"><strong>0</strong> EV</div>
               <div class="en-bar"><span></span></div>
             </div>`

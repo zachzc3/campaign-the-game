@@ -35,7 +35,7 @@ export function tableBoard(s,dice,actions){
    const pawns=s.players.filter(a=>a.position===i)
    return `<button type="button" class="tile square5 ${tile.type} ${tile.corner||''} ${i===p.position?'active-pos':''}" style="grid-area:${y}/${x};--stripe:${set?.color||'#c49e53'};--paper:${owner?.colorLight||'#fff7df'};--ink:${owner?.color||'#1a2940'}" data-office="${prop?.state||''}" data-tile-index="${i}" ${set?`data-tile-set="${set.id}"`:''} title="${e(tile.fullName)}${set?' · '+set.name+' · '+formatMoney(prop.cost):''}${owner?' · '+e(owner.name):''}">
     ${prop?`<i></i><span>${getLandmark(prop)}</span><b>${e(tile.label)}</b><small>${stopState(prop).ev} EV</small>${slot.mortgaged?'<em>M</em>':slot.hasHQ||slot.centers?'<em>★</em>':''}`:`<span>${icon}</span><b>${short[tile.type]||name}</b>`}
-    ${pawns.length?`<div class="pawns5">${pawns.map(a=>`<span data-pawn="${a.id}" class="token" style="background:${a.color}">${piece(a)}</span>`).join('')}</div>`:''}</button>`
+    ${pawns.length?`<div class="pawns5">${pawns.map(a=>`<span data-pawn="${a.id}" class="token piece">${piece(a)}</span>`).join('')}</div>`:''}</button>`
  }).join('')
  return `<div class="board-wrap wood5"><div class="surface5 ${s.options.compact?'compact':''}">${ring}
  <section class="felt5">

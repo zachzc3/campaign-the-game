@@ -4,14 +4,14 @@ import {ladder,votes} from '../data/table.js'
 import {formats,races} from '../engine/advanced.js'
 import {piece} from './studio.js'
 import {bar,setup} from './advanced.js'
-import {portrait} from "../edition.js";
+import {face, faceOf} from "./figures.js";
 // Rendering helpers for Setup, Perimeter Board, Sidebar, Deed Cards, Tracker, and Modals
 
 import { BOARD_TILES, CORNER_INDICES, FORKS } from "../data/board.js";
 import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS, getSetProperties, getStateProperties } from "../data/properties.js";
 import { REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
-import { cast, pieces, powers, forecast } from "../engine/campaign.js";
+import { forecast } from "../engine/campaign.js";
 import { renderStage } from "./stage.js";
 import { CAREERS, MATE_HOME_BONUS, MATE_MAP, NETWORKING_UPGRADE_COST } from "../data/careers.js";
 import { GOAL_APPROVAL, GOAL_MAP, GOAL_SWAP_COST } from "../data/goals.js";
@@ -20,7 +20,6 @@ import { CONVENTION_ROUND, getDebateBonus, getMate, roundsToConvention } from ".
 import { getStoryIn } from "../engine/modifiers.js";
 import { getHeadline } from "../engine/news.js";
 import { canSwapGoal, getGoal, getGoalProgress } from "../engine/goals.js";
-import { PERSONALITIES, PERSONALITY_MAP } from "../data/personalities.js";
 import { getLine, getPersonality, getTopGrudge } from "../engine/personality.js";
 import {
   PLAYER_COLORS,
@@ -264,7 +263,7 @@ export function renderDebateResult(state, result) {
       const delay = (result.entries.length - 1 - rank) * 0.7;
       return `
         <div class="podium ${entry.playerId === result.winnerId ? "winner" : ""}" style="--p-color:${p.color};--delay:${delay}s;--height:${40 + Math.round((entry.score / top) * 90)}px">
-          <div class="podium-who">${p.careerIcon}<br><b>${escapeHtml(p.name)}</b></div>
+          <div class="podium-who">${face(faceOf(p), p.color, 52)}<br><b>${escapeHtml(p.name)}</b></div>
           <div class="podium-bid"><strong>${formatMoney(entry.bid)}</strong>${entry.score !== entry.bid ? `<small>counts as ${formatMoney(entry.score)}</small>` : ""}</div>
           <div class="podium-block">${entry.playerId === result.winnerId ? "🏆" : ""}</div>
           <div class="podium-change">${change ? `${change > 0 ? "+" : ""}${change} Approval` : "No change"}</div>
@@ -801,7 +800,7 @@ export function renderGameShell(state, uiState = {}) {
       ? `<div class="tile-tokens">${tokens
           .map(
             (t) =>
-              `<span data-pawn="${t.id}" class="token ${hoppingPlayerId === t.id ? "hopping" : ""}" style="background:${t.color}" title="${escapeHtml(t.name)}">${piece(t)}</span>`
+              `<span data-pawn="${t.id}" class="token piece ${hoppingPlayerId === t.id ? "hopping" : ""}" title="${escapeHtml(t.name)}">${piece(t)}</span>`
           )
           .join("")}</div>`
       : "";
@@ -861,7 +860,7 @@ export function renderGameShell(state, uiState = {}) {
         <div class="player-card ${isCur ? "active" : ""} ${p.out ? "out" : ""}" style="--p-color:${p.color}">
           <div class="pc-top">
             <div>
-              <div class="pc-name">${p.brand?.face?`<span class="mini4">${portrait(p,{id:p.brand.face})}</span> ${escapeHtml(p.brand.pin)}`:persona ? `<span class="mini4">${portrait(p,persona)}</span>` : pieces[p.piece ?? p.index]?.[0] || p.careerIcon} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>
+              <div class="pc-name">${face(faceOf(p), p.color, 34)}${piece(p)}${p.brand?.face && p.brand.pin ? escapeHtml(p.brand.pin) : ""} ${escapeHtml(p.name)} ${p.isAI ? "<small>(AI)</small>" : ""}</div>
               ${p.brand?.slogan?`<small>${escapeHtml(p.brand.slogan)}</small>`:""}<div class="pc-career">${p.out ? `Dropped out at Super Tuesday (round ${p.outRound})` : `${p.careerName} • ${statesWon.length} state${statesWon.length === 1 ? "" : "s"} won`}</div>
             </div>
             <div class="pc-ev" data-score="${p.id}">${ev} / ${state.targetEV}</div>
@@ -1264,7 +1263,7 @@ export function renderStateInspector(state, stateCode) {
 // A bot's line, shown as a speech bubble in its own color
 export function renderQuote(player, line) {
   if (!line) return "";
-  return `<div class="quote" style="--p-color:${player.color}"><span>${getPersonality(player).icon}</span><div><b>${escapeHtml(player.name)}</b>${escapeHtml(line)}</div></div>`;
+  return `<div class="quote" style="--p-color:${player.color}">${face(faceOf(player), player.color, 48)}<div><b>${escapeHtml(player.name)}</b>${escapeHtml(line)}</div></div>`;
 }
 
 export function renderRivalsBody(rivals) {
@@ -1273,7 +1272,7 @@ export function renderRivalsBody(rivals) {
       const x = getPersonality(p);
       return `
         <div class="rival" style="--p-color:${p.color}">
-          ${portrait(p,x)}
+          ${face(faceOf(p), p.color, 104)}
           <div class="rival-name">${escapeHtml(p.name)}</div>
           <div class="rival-title">${x.title} • ${p.careerIcon} ${p.careerName}</div>
           <p>${x.summary}</p>

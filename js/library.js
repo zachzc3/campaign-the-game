@@ -2,7 +2,7 @@ import {races,formats} from './engine/advanced.js'
 import {STATE_PATHS} from './data/uspaths.js'
 import {escapeHtml as e} from './ui/render.js'
 import {getStandings} from './engine/state.js'
-import {portrait} from './edition.js'
+import {face,faceOf} from './ui/figures.js'
 function read(key,fallback){
  try{return JSON.parse(localStorage.getItem('campaign4.'+key))??fallback}catch{return fallback}
 }
@@ -21,7 +21,7 @@ export function finish(s){
  if(s.phase!=='ended'||s.summary)return
  const standings=getStandings(s)
  const o=s.options
- const rows=standings.map(({p,ev,statesWon})=>({name:p.name,ev,color:p.color,id:p.id,codes:statesWon,ai:p.isAI,persona:p.brand?.face||p.personalityId}))
+ const rows=standings.map(({p,ev,statesWon})=>({name:p.name,ev,color:p.color,id:p.id,codes:statesWon,ai:p.isAI,persona:faceOf(p)}))
  const first=rows[0],second=rows[1]
  const human=standings.find(x=>!x.p.isAI)||s.withdrawn?.filter(p=>!p.isAI).map(p=>({p,ev:p.finalVotes,statesWon:[]}))[0]
  const old=archive()
@@ -116,6 +116,6 @@ export function library(show,records){
  ${list.length?`<p>Best streak ${max} · Largest win ${Math.max(0,...list.filter(x=>x.won).map(x=>x.margin))} EV · Closest finish ${Math.min(...list.map(x=>x.margin))} EV · Best comeback ${Math.max(0,...list.filter(x=>x.won).map(x=>x.comeback||0))} EV · Most cash raised $ ${Math.max(...list.map(x=>x.raised||0))}M</p>`:''}
  <div class="ladder">${badges.map(b=>`<span>★ ${e(b)}</span>`).join('')}</div>${table(read('cup',null))}
  ${list.length?`<details><summary>Local leaderboard · Last ${list.length} elections</summary>${leaders.map((x,i)=>`<p>${i+1}. ${e(x.name)} · ${x.wins} wins · ${x.votes} votes</p>`).join('')}</details>`:''}
- <div class="shelf">${list.map((x,i)=>`<article><b>${e(x.title)} · ${x.year}</b><h3>${e(x.rows[0].name)} · ${x.rows[0].ev} EV</h3>${i<4?portrait(x.rows[0],{id:x.rows[0].persona||'builder'}):''}${i<8?board(x):''}<button class="btn" data-download="${i}">Download map ↓</button></article>`).join('')}</div>`,
+ <div class="shelf">${list.map((x,i)=>`<article><b>${e(x.title)} · ${x.year}</b><h3>${e(x.rows[0].name)} · ${x.rows[0].ev} EV</h3>${i<4?face(x.rows[0].persona,x.rows[0].color):''}${i<8?board(x):''}<button class="btn" data-download="${i}">Download map ↓</button></article>`).join('')}</div>`,
  onMount:el=>el.querySelectorAll('[data-download]').forEach(b=>b.onclick=()=>download(list[b.dataset.download]))})
 }

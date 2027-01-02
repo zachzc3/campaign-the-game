@@ -4,9 +4,8 @@ import { getStateProperties } from "../data/properties.js";
 import { calculatePlayerEV, getStateControl } from "./state.js";
 
 export const pieces = [
-  ["🦅","Eagle"], ["🦊","Fox"], ["🦬","Bison"], ["🐻","Bear"],
-  ["🚀","Rocket"], ["🗽","Liberty"], ["🎩","Top hat"], ["🚂","Train"],
-  ["👩🏾‍💼","Executive"], ["👨🏻‍💼","Diplomat"], ["👩🏼‍💼","Attorney"], ["👨🏽‍💼","Mayor"]
+  "Eagle", "Fox", "Bison", "Bear", "Rocket", "Liberty",
+  "Top hat", "Train", "Capitol", "Megaphone", "Campaign bus", "Boot"
 ];
 
 export const powers = {
@@ -65,7 +64,12 @@ export function pathToWin(state, player) {
 
 export const cast = [
   ["Maya Brooks", "senator", 8], ["Theo Park", "tech_mogul", 4],
-  ["Rosa Vega", "public_organizer", 7], ["Eli Baker", "governor", 11],
+  ["Rosa Vega", "public_organizer", 9], ["Eli Baker", "governor", 11],
   ["June Watts", "representative", 10], ["Andre Reed", "civil_rights", 5],
   ["Robin Flynn", "populist", 1], ["Sam Grant", "military_leader", 0]
 ];
+
+export const characterOf = (careerId) => {
+  const [name, , piece] = cast.find((c) => c[1] === careerId);
+  return { name, piece };
+};
