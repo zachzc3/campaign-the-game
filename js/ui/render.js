@@ -745,6 +745,8 @@ function renderMobileTrailStrip(state, current) {
 
 export function renderGameShell(state, uiState = {}) {
   const current = getCurrentPlayer(state);
+  // The action panel keeps showing the human's buttons during a rival's turn, so it never changes height
+  const seat = current.isAI ? state.players.find((p) => !p.isAI && !p.out) || current : current;
   const lapIncome = getLapIncome(state, current);
   const debateIn = roundsToDebate(state);
   const dropAt = nextDropoutRound(state);
@@ -773,15 +775,13 @@ export function renderGameShell(state, uiState = {}) {
     ? `Need ${formatMoney(NETWORKING_UPGRADE_COST[current.networking])} to upgrade Networking`
     : `Upgrade Networking to Level ${current.networking + 1}`;
 
-  const netSub = current.isAI
-    ? ""
-    : current.networking >= 3
+  const netSub = seat.networking >= 3
     ? "Max level"
-    : current.laps < 1
+    : seat.laps < 1
     ? "After 1st Payday"
-    : current.cash < NETWORKING_UPGRADE_COST[current.networking]
-    ? `Need ${formatMoney(NETWORKING_UPGRADE_COST[current.networking])}`
-    : formatMoney(NETWORKING_UPGRADE_COST[current.networking]);
+    : seat.cash < NETWORKING_UPGRADE_COST[seat.networking]
+    ? `Need ${formatMoney(NETWORKING_UPGRADE_COST[seat.networking])}`
+    : formatMoney(NETWORKING_UPGRADE_COST[seat.networking]);
 
   const tradeDisabled =
     current.isAI || current.tradedThisTurn || current.tradePermits <= 0 || state.phase === "ended";
@@ -793,13 +793,11 @@ export function renderGameShell(state, uiState = {}) {
     ? "No Trade Permits remaining"
     : "Propose a trade with another candidate";
 
-  const tradeSub = current.isAI
-    ? ""
-    : current.tradedThisTurn
+  const tradeSub = seat.tradedThisTurn
     ? "1 per turn"
-    : current.tradePermits <= 0
+    : seat.tradePermits <= 0
     ? "No permits left"
-    : `${current.tradePermits} permit${current.tradePermits === 1 ? "" : "s"}`;
+    : `${seat.tradePermits} permit${seat.tradePermits === 1 ? "" : "s"}`;
 
   // On a human's first lap, fade the open endorsements they can't buy yet
   const lapViewer = !current.isAI ? current : state.players.find((p) => !p.isAI);
@@ -955,20 +953,20 @@ export function renderGameShell(state, uiState = {}) {
 
   const trackerHTML = renderSetTrackerHTML(state);
   const contestBlock = getContestBlock(state, current);
-  const buildInfo = getBuildActionInfo(state, current);
+  const buildInfo = getBuildActionInfo(state, seat);
   const guidedHint = getActiveGuidedHint(state, current);
   const openingTip = getOpeningTip(state);
-  const contestTip = openingTip || uiState.moving || diceRolling ? null : getContestTip(state, current);
+  const contestTip = openingTip ? null : getContestTip(state, seat);
   const contestTipHTML = contestTip
-    ? `<div class="guided-tip contest-tip"><span>${escapeHtml(contestTip.text)}</span><button type="button" class="btn btn-sm btn-crimson" data-contest-tip="${contestTip.propertyId}">View</button><button type="button" class="guided-tip-close" data-dismiss-hint="contest" aria-label="Dismiss tip">×</button></div>`
+    ? `<div class="guided-tip contest-tip"><span>${escapeHtml(contestTip.text)}</span><button type="button" class="btn btn-sm btn-crimson" data-contest-tip="${contestTip.propertyId}" ${current.isAI || uiState.moving || diceRolling ? "disabled" : ""}>View</button><button type="button" class="guided-tip-close" data-dismiss-hint="contest" aria-label="Dismiss tip">×</button></div>`
     : "";
   const tipHTML = openingTip
     ? `<div class="guided-tip opening-tip"><span>${escapeHtml(openingTip.text)}</span><button type="button" class="guided-tip-close" data-dismiss-hint="${openingTip.id}" aria-label="Dismiss tip">×</button></div>`
     : contestTipHTML;
   // In Guided play an action stays hidden until it can be used
   const gradual = Boolean(state.options.gradual);
-  const showBuild = !gradual || buildInfo.enabled || getCompletedSets(state, current.id).length > 0;
-  const showNet = !gradual || current.laps >= 1;
+  const showBuild = !gradual || buildInfo.enabled || getCompletedSets(state, seat.id).length > 0;
+  const showNet = !gradual || seat.laps >= 1;
   const hintHTML = guidedHint
     ? `<div class="guided-tip"><span>${escapeHtml(guidedHint.text)}</span><button type="button" class="guided-tip-close" data-dismiss-hint="${guidedHint.id}" aria-label="Dismiss tip">×</button></div>`
     : contestTipHTML;
@@ -1020,10 +1018,11 @@ export function renderGameShell(state, uiState = {}) {
 
     <main class="game-layout ${state.options.tabletop?"layout5":""}" data-mobile-tab="${mobileTab}">
       <section class="mobile-map-view">
-        ${state.options.tabletop?`<div class="ticker5">${escapeHtml(state.goldText||'Choose Board for the full tabletop.')}</div><div class="hand5">${hand(current)}</div>${tipHTML}`:hintHTML}
+        ${state.options.tabletop?`<div class="ticker5">${escapeHtml(state.goldText||'Choose Board for the full tabletop.')}</div><div class="hand5">${hand(current)}</div>`:""}
         <div class="mobile-map-card">
           ${renderUSMapSVG(state, true)}
         </div>
+        ${state.options.tabletop?tipHTML:hintHTML}
         ${renderNewsTicker(state)}
         ${renderMobileTrailStrip(state, current)}
         ${renderRegionBar(state)}
@@ -1076,13 +1075,13 @@ export function renderGameShell(state, uiState = {}) {
         <div class="panel panel-actions">
           ${state.options.tabletop?`<div class="seat5" style="--stripe:${current.color}"><b>${escapeHtml(current.name)} · ${formatMoney(current.cash)}</b> · ${current.approval} approval<div class="hand5">${hand(current)}</div><button class="btn btn-navy" data-zoom5>Zoom</button></div>`:'<h3>Campaign Actions</h3>'}
           ${tipHTML}
-          ${isUnlocked(state, "travel") && !current.isAI && !current.inJail && !state.rolledThisTurn && !uiState.moving && !diceRolling && state.phase === "rolling" && state.options.format!=='grassroots' ? `<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel">${current.transport?"✈ Plan flight · free":"Roll with travel options · ±1 for $50M"}</button>` : ""}
+          ${isUnlocked(state, "travel") && state.options.format!=='grassroots' ? `<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel" ${current.isAI || current.inJail || state.rolledThisTurn || uiState.moving || diceRolling || state.phase !== "rolling" ? "disabled" : ""}>${seat.transport?"✈ Plan flight · free":"Roll with travel options · ±1 for $50M"}</button>` : ""}
           <div class="quick-actions" style="margin-bottom:6px">
             <button class="btn btn-sm btn-navy" id="path-win" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" ? "disabled" : ""}>Path to ${state.targetEV}</button>
             ${isUnlocked(state, "hq") ? `<button class="btn btn-sm btn-emerald" id="strategy" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" || current.hqTurn === state.turnCount ? "disabled" : ""}>Campaign HQ</button>` : ""}
           </div>
           <div class="quick-actions">
-            ${showBuild ? `<button class="btn btn-sm btn-navy btn-stack" id="btn-open-build" title="${escapeHtml(buildInfo.tooltip)}" ${!buildInfo.enabled ? "disabled" : ""}>
+            ${showBuild ? `<button class="btn btn-sm btn-navy btn-stack" id="btn-open-build" title="${escapeHtml(buildInfo.tooltip)}" ${current.isAI || !buildInfo.enabled ? "disabled" : ""}>
               <span>${buildInfo.label}</span>
               ${buildInfo.sub ? `<span class="btn-sub">${escapeHtml(buildInfo.sub)}</span>` : ""}
             </button>` : ""}

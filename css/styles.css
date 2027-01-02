@@ -733,13 +733,13 @@ button:disabled {
 }
 
 .tile.just-claimed {
-  animation: tileClaimed 0.7s cubic-bezier(0.3, 1.6, 0.5, 1) both;
+  animation: tileClaimed 0.7s ease-out both;
   z-index: 9;
 }
 
 @keyframes tileClaimed {
   0% { transform: scale(1); }
-  40% { transform: scale(1.35) rotate(-4deg); }
+  40% { transform: scale(1.18); }
   100% { transform: scale(1); }
 }
 
@@ -3150,7 +3150,7 @@ button:disabled {
 .die.rolling.travel5{animation-duration:.38s}
 .wood5.zoomed5 .surface5{width:130%;min-width:900px}
 @media(min-width:1061px){
- .layout5.game-layout{max-width:calc(clamp(660px,100vh - 110px,950px) + 382px);grid-template-columns:minmax(0,1fr) 338px;padding-bottom:20px}
+ .layout5.game-layout{max-width:calc(clamp(660px,100vh - 110px,950px) + 374px);grid-template-columns:minmax(0,1fr) 338px;padding-bottom:20px}
  .layout5 .sidebar{height:clamp(660px,100vh - 110px,950px)}
  .layout5 .wood5{max-height:clamp(660px,100vh - 110px,950px)}
 }
@@ -3258,3 +3258,22 @@ body:has(.modal-backdrop.docked) [data-turn-action]{opacity:.3;filter:grayscale(
 .contest-tip{margin-bottom:8px}
 .contest-tip .btn{flex:none}
 .contest-tip span{flex:1}
+
+/* Hold the board still. An enlarged edge square must not count as scrollable overflow: it used to
+   flash a scrollbar, which resized the whole board, and let followPlayer() scroll it sideways. */
+.surface5{contain:layout}
+@media(min-width:1061px){
+ .layout5 .wood5:not(.zoomed5){overflow:visible}
+}
+/* The turn bar and ticker keep one height, so the map above them never resizes */
+.turn5{min-height:max(8.4cqw,64px)}
+.turn5>.who5{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.turn5 .btn{white-space:nowrap;flex:none}
+.turn5 .hand5{flex-wrap:nowrap}
+.turn5 .hand5 small{padding:2px 5px;line-height:14px}
+.turn5 .hand5 small>span{display:none}
+.felt5 .ticker5{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.mobile-map-view .ticker5{min-height:40px;display:grid;place-items:center}
+.mobile-trail-strip{overflow-x:scroll!important;scrollbar-width:thin} /* same height whether or not the stops fit */
+/* Keep the page's width when its height crosses the window's */
+html{scrollbar-gutter:stable}

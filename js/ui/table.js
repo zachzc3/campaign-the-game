@@ -20,7 +20,7 @@ export function gold(s,rolling){
  return `<div class="die gold5 ${rolling?'rolling':''}" title="${e(s.goldText||'Campaign Die')}">${icons[faces.indexOf(s.goldFace)]||'★'}</div>`
 }
 export function hand(p){
- return [['Shield',p.shields],['Protest',p.protestCards],['Pardon',p.pardonCards],['Inspire',p.inspireCards]].filter(x=>x[1]).map(([k,n])=>`<small>${k} ×${n}</small>`).join('')||'<small>No cards held</small>'
+ return [['🛡','Shield',p.shields],['📢','Protest',p.protestCards],['🪪','Pardon',p.pardonCards],['✊','Inspire',p.inspireCards]].filter(x=>x[2]).map(([icon,k,n])=>`<small title="${k} ×${n}">${icon}<span> ${k}</span> ×${n}</small>`).join('')||'<small>No cards held</small>'
 }
 export function tableBoard(s,dice,actions){
  const p=getCurrentPlayer(s)
@@ -42,8 +42,8 @@ export function tableBoard(s,dice,actions){
  <header><span>★ &nbsp; NORTHEAST &nbsp; ★</span><button data-zoom5>⤢ Zoom</button></header>
  <div class="map5"><strong>WEST</strong><div class="map-container">${renderUSMapSVG(s,true)}<div id="hover-lens" class="hover-lens"></div></div><strong>SOUTH</strong></div>
  <div class="pack5">${Object.entries(decks).map(([k,[icon,name]])=>`<button class="${k}" data-deck5="${k}"><b>${icon}</b> ${name}</button>`).join('')}</div>
- <div class="turn5"><div><b style="color:${p.color}">${e(p.name)}</b> · ${formatMoney(p.cash)} · ${p.approval} approval<div class="hand5">${hand(p)}</div></div>${dice}${actions}</div>
- <div class="ticker5">${e(s.goldText||'Roll three dice to move. The gold die adds a campaign event.')}</div>
+ <div class="turn5"><div class="who5"><b style="color:${p.color}">${e(p.name)}</b> · ${formatMoney(p.cash)} · ${p.approval} approval<div class="hand5">${hand(p)}</div></div>${dice}${actions}</div>
+ <div class="ticker5" title="${e(s.goldText||'')}">${e(s.goldText||'Roll three dice to move. The gold die adds a campaign event.')}</div>
  <footer>★ &nbsp; MIDWEST &nbsp; ★</footer>
  </section></div></div>`
 }

@@ -575,7 +575,12 @@ function renderGame() {
   const before=uiState.seenCalls||0;
   track(gameState);
   uiState.seenCalls=gameState.calls.length;
+  // Redrawing rebuilds every element, so carry over what the player had scrolled and opened
+  const pane=appEl.querySelector(".sidebar-pane.active")?.className;
+  const scrolled=[".sidebar-scroll-body",".board-wrap"].map(q=>{const el=appEl.querySelector(q);return [q,el?.scrollLeft||0,el?.scrollTop||0]});
+  const folds=[...appEl.querySelectorAll(".stats-fold")].map(el=>el.open);
   appEl.innerHTML = renderGameShell(gameState, uiState);
+  appEl.querySelectorAll(".stats-fold").forEach((el,i)=>{el.open=Boolean(folds[i])});
   if(gameState.options.tabletop){
     bindTable(gameState,uiState,showModal,()=>{
       persist();renderGame();
@@ -758,6 +763,11 @@ function renderGame() {
   });
 
   popClaimedTiles();
+  for(const [q,left,top] of scrolled){
+    const el=appEl.querySelector(q);
+    if(!el||(q===".sidebar-scroll-body"&&pane!==appEl.querySelector(".sidebar-pane.active")?.className))continue;
+    el.scrollLeft=left;el.scrollTop=top;
+  }
   followPlayer();
 
   const lens = document.getElementById("hover-lens");
