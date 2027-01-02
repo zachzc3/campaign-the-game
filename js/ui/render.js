@@ -383,10 +383,10 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
 
         <div class="setup-options-grid setup-options-core">
           <div class="opt-group">
-            <label for="opt-mode">Game Mode</label>
+            <label for="opt-mode">Match Format</label>
             <select id="opt-mode">
-              <option value="standard" ${setupOptions.mode === "standard" ? "selected" : ""}>Standard (270 EV, full race)</option>
-              <option value="blitz" ${setupOptions.mode === "blitz" ? "selected" : ""}>Blitz (270 EV + 3 starter props)</option>
+              <option value="standard" ${setupOptions.mode === "standard" ? "selected" : ""}>Standard (270 EV race)</option>
+              <option value="blitz" ${setupOptions.mode === "blitz" ? "selected" : ""}>Blitz (+3 starter props)</option>
             </select>
           </div>
           <div class="opt-group">
@@ -501,7 +501,10 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
         ${renderStage(setupPlayers, uiState, fixedField)}
 
         <div class="start-bar">
-          <button class="btn btn-primary btn-lg" id="btn-start-game" ${count < 2 ? 'disabled title="Add at least one opponent first"' : ""}>Launch Campaign →</button>
+          <div class="start-launch-wrap">
+            <button class="btn btn-primary btn-lg" id="btn-start-game" ${count < 2 ? 'disabled title="Add at least one opponent first"' : ""}>Launch Campaign →</button>
+            ${count < 2 ? `<span class="start-hint">Add at least one opponent above to launch.</span>` : ""}
+          </div>
           <div class="start-bar-secondary">
             <button class="btn btn-ghost" id="btn-open-decks">Customize Decks (${setupOptions.disabledCards.length ? `${setupOptions.disabledCards.length} off` : "All on"})</button>
             <button class="btn btn-ghost" id="btn-open-rules">Read Rulebook</button>
@@ -813,7 +816,8 @@ export function renderGameShell(state, uiState = {}) {
   });
 
   const [d1, d2, d3] = state.lastDice;
-  const diceStale = !current.isAI && !state.rolledThisTurn && !diceRolling && !uiState.moving && state.phase === "rolling";
+  const justDoubles = !current.isAI && current.doublesStreak > 0 && !current.inJail && !state.rolledThisTurn && !diceRolling && !uiState.moving && state.phase === "rolling";
+  const diceStale = !current.isAI && !state.rolledThisTurn && !justDoubles && !diceRolling && !uiState.moving && state.phase === "rolling";
 
   const makeTurnActions = (compact = false) => {
     if (state.phase === "pregame") {
@@ -840,6 +844,9 @@ export function renderGameShell(state, uiState = {}) {
           ${current.pardonCards > 0 ? `<button class="btn btn-emerald btn-sm" data-turn-action="jail-pardon">Pardon (${current.pardonCards})</button>` : ""}
           <button class="btn btn-primary btn-sm" data-turn-action="roll">Roll Doubles</button>
         `;
+      }
+      if (justDoubles) {
+        return `<span class="doubles-badge">DOUBLES!</span><button class="btn btn-primary ${compact ? "btn-sm" : ""}" data-turn-action="roll">🎲 Roll Again${compact ? "" : ` <kbd class="keycap">Space</kbd>`}</button>`;
       }
       return `<button class="btn btn-primary ${compact ? "btn-sm" : ""}" data-turn-action="roll">🎲 Roll Dice${compact ? "" : ` <kbd class="keycap">Space</kbd>`}</button>`;
     }
@@ -1060,7 +1067,7 @@ export function renderGameShell(state, uiState = {}) {
             </button>` : lockedStack("Trade", `Round ${unlockRound("trade")}`)}
             <button class="btn btn-sm btn-ghost btn-stack" id="btn-open-props">
               <span>📋 My Properties</span>
-              <span class="btn-sub">${getPlayerProperties(state, current.id).length} held</span>
+              <span class="btn-sub">${getPlayerProperties(state, seat.id).length} held</span>
             </button>
             ${
               !state.options.contests

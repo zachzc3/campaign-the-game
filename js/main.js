@@ -231,7 +231,7 @@ function lesson(i){
   if(i===2){
     const quiz=(retry=false)=>showModal({title:'Training · 3 / 5',body:`<progress value="3" max="5"></progress><h2>${title}</h2><p>You hold Connecticut (7 EV) and buy Maine + New Hampshire + Vermont (11 EV). What is your new vote total?</p>${retry?'<p>That counts only Maine’s 4 votes. One purchase wins all three states. Try again.</p>':''}`,buttons:[
       {label:'11 EV',onClick:()=>quiz(true)},
-      {label:'18 EV',cls:'btn-primary',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,onClick:()=>lesson(3)}]})}]});
+      {label:'18 EV',onClick:()=>showModal({title:'Correct!',body:`<p>${text}</p>`,buttons:[{label,cls:'btn-primary',onClick:()=>lesson(3)}]})}]});
     return quiz();
   }
   showModal({title:'Training · '+(i+1)+' / '+lessons.length,body:`<progress value="${i+1}" max="5"></progress><h2>${title}</h2><p>${text}</p>`,
@@ -983,7 +983,12 @@ function getTileHelp(tile) {
   if(gameState.options.tabletop){
     if(tile.type==='airport')return 'Fly to any other airport for $100M, $75M, $50M or free with the presidential jet.';
     if(tile.type==='news')return 'Draw a Breaking News card. Your finances or approval may change.';
-    if(tile.type==='corner')return rulebook(gameState.options);
+    if(tile.type==='corner'){
+      if(tile.corner==='fec')return `Campaign HQ. Pass or land here for Networking payday (${formatMoney(NETWORKING_INCOME[0] * paydayMultiplier(gameState))} to ${formatMoney(NETWORKING_INCOME.at(-1) * paydayMultiplier(gameState))}). Build on any complete set.`;
+      if(tile.corner==='donor')return `National Donor Gala! Collect the entire Donor Ball pot (currently ${formatMoney(gameState.donorBallPot)}); the banker then refills it to $200M.`;
+      if(tile.corner==='jail')return 'Congressional Investigation. Visiting? Build freely. Under investigation? Hire counsel ($50M), testify (−2 approval), use a Pardon, or roll doubles to clear it.';
+      if(tile.corner==='audit')return 'National Convention! Pick a bonus: Rally (+3 approval), Organize (+2 trade permits), or Coalition support (+1 Protest card).';
+    }
   }
   if (tile.type === "corner") {
     if (tile.corner === "fec") return `FEC Quarter. Collect Networking income (${formatMoney(NETWORKING_INCOME[0] * paydayMultiplier(gameState))} to ${formatMoney(NETWORKING_INCOME.at(-1) * paydayMultiplier(gameState))}). Build on any complete set.`;
@@ -1161,7 +1166,7 @@ function processPregameQueue() {
           disabled: player.cash < getPurchasePrice(gameState, player, pick.id),
           onClick: () => {
             const res = buyProperty(gameState, player.id, pick.id);
-            if (res.gainedEV > 0) { playStateWin(); showToast(`⭐ ${player.name} won ${STATES[pick.state].name}!`, true); }
+            if (res.gainedEV > 0) { playStateWin(); showToast(`⭐ ${player.name} won ${stopState(pick).name}!`, true); }
             else playCash();
             if (remaining > 1) gameState.pregameQueue.unshift({ ...item, count: remaining - 1 });
             renderGame();
@@ -1527,10 +1532,12 @@ function onHumanRoll() {
       addLog(gameState, `🎲 ${player.name} ${verb(player, "rolls", "roll")} ${dice.join("+")}=${sum}.`);
     }
 
+    renderGame();
     chooseTravel(player, sum, steps => withRoute(player, steps, () => {
       animateMovePlayer(player, steps, () => {
         gameState.rolledThisTurn = !isDoubles || player.inJail;
         const landing = resolveLanding(gameState, player);
+        renderGame();
 
         const afterLanding = () => {
           persist();
@@ -1591,16 +1598,24 @@ function presentLandingModal(player, landing, onDone) {
     const listPrice = getPurchasePrice(gameState, player, landing.propertyId);
     const canAfford = player.cash >= listPrice;
     const canAuction = Boolean(gameState.options?.auctions) && hasEligibleRivals(gameState, landing.propertyId, player.id);
+    const minAuctionBid = getOpeningPrice(landing.propertyId) + BID_STEP;
     const passLabel = canAuction
       ? "Pass (Send to Auction)"
       : gameState.options?.auctions
       ? "Pass (No eligible rival bidders)"
       : "Pass";
+    const auctionNote = canAuction
+      ? `<p class="bid-note">${
+          canAfford
+            ? `Passing sends this to auction for rivals from ${formatMoney(minAuctionBid)} — you cannot bid.`
+            : `Passing sends this to auction starting at ${formatMoney(minAuctionBid)}.`
+        }</p>`
+      : "";
     showModal({
       title: `Available: ${landing.prop.name}`,
       backdropCls: "docked",
       dismissible: false, // buying or passing is what finishes the move
-      body: `<p><strong>${forecast(gameState,player,landing.prop)}</strong> · ${canAfford?formatMoney(player.cash-listPrice)+" remaining":"Insufficient cash"}</p>` + propertySummary(landing.prop) + approvalPriceNote(player, landing.prop) + rivalWinWarning(player, landing.prop) + foldedDeed(landing.propertyId),
+      body: `<p><strong>${forecast(gameState,player,landing.prop)}</strong> · ${canAfford?formatMoney(player.cash-listPrice)+" remaining":"Insufficient cash"}</p>` + propertySummary(landing.prop) + approvalPriceNote(player, landing.prop) + rivalWinWarning(player, landing.prop) + auctionNote + foldedDeed(landing.propertyId),
       buttons: [
         {
           label: `Buy for ${formatMoney(listPrice)}`,
@@ -1611,7 +1626,7 @@ function presentLandingModal(player, landing, onDone) {
             toastRivalWin(res, landing.prop);
             if (res.gainedEV > 0) {
               playStateWin();
-              showToast(`⭐ ${player.name} won ${STATES[landing.prop.state].name} (+${res.gainedEV} EV)${res.byTiebreaker ? " via Governor tiebreaker" : ""}!`, true);
+              showToast(`⭐ ${player.name} won ${stopState(landing.prop).name} (+${res.gainedEV} EV)${res.byTiebreaker ? " via Governor tiebreaker" : ""}!`, true);
             } else {
               playCash();
             }
@@ -2250,7 +2265,7 @@ function runOneAIRoll(player) {
       const res = buyProperty(gameState, player.id, landing.propertyId);
       recap = `${player.name} bought ${landing.prop.shortName} (${formatMoney(getPurchasePrice(gameState, player, landing.propertyId))})`;
       toastRivalWin(res, landing.prop);
-      if (res.gainedEV > 0) showToast(`⭐ ${player.name} captured ${STATES[landing.prop.state].name} (+${res.gainedEV} EV)!`, true);
+      if (res.gainedEV > 0) showToast(`⭐ ${player.name} captured ${stopState(landing.prop).name} (+${res.gainedEV} EV)!`, true);
       if (res.gainedEV > 0) say(player, "stateWin", { state: STATES[landing.prop.state].name });
     } else if (gameState.options?.auctions) {
       return auctionAfterBotPass(player, landing.propertyId, (summary) => finishBotRoll(player, isDoubles, summary));
@@ -2539,7 +2554,8 @@ function openNetworkingConfirmModal() {
 
 function openMyPropertiesModal(onClose) {
   const done = typeof onClose === "function" ? onClose : null;
-  const player = getCurrentPlayer(gameState);
+  const cur = getCurrentPlayer(gameState);
+  const player = cur.isAI ? gameState.players.find((p) => !p.isAI && !p.out) || cur : cur;
   showModal({
     title: `📋 ${possessive(player)} Endorsements`,
     body: renderMyPropertiesBody(gameState, player),
@@ -2848,7 +2864,38 @@ function openVictoryModal() {
 
 function openRulesModal() {
   if(gameState?.options.tabletop||(!gameState&&setupOptions.tabletop!==false)){
-    return showModal({title:"Tabletop · Rulebook",body:rulebook(gameState?.options)+"<p>Win by reaching the target or leading on Election Day. Ties go to higher approval, then more cash. Buy endorsements, trade, contest rival states and build on complete coalitions.</p><p>In Advanced play hire staff, take part in timed debates and resolve investigations. Use the Wire to review events.</p>"});
+    const opts = gameState?.options || setupOptions;
+    return showModal({
+      title: "Tabletop · Rulebook",
+      wide: true,
+      body: `<div class="rules-sections">
+        ${rulebook(opts)}
+        <details open><summary>🎲 Gold Campaign Die</summary>
+          <ul>
+            <li><strong>$ Fundraiser:</strong> Collect +$50M immediately.</li>
+            <li><strong>↗ Momentum:</strong> Gain +2 Public Approval.</li>
+            <li><strong>✈ Charter:</strong> Free ±3 movement adjustment on this roll.</li>
+            <li><strong>⬟ Shield / Protection:</strong> Blocks the next harmful News card, Scandal, or rival charge.</li>
+            <li><strong>✷ Breaking News:</strong> Triggers a national news draw.</li>
+            <li><strong>★ Career Power:</strong> Fires your candidate archetype’s special ability immediately.</li>
+          </ul>
+        </details>
+        <details><summary>🔨 Auctions, Networking &amp; Donor Gala</summary>
+          <p><strong>Auctions:</strong> Passing on an open endorsement sends it to a second-price auction among eligible rivals (you pay just enough to beat the next highest bid). If you could afford list price and choose to pass, you sit out that auction.</p>
+          <p><strong>Networking (Payday):</strong> Pass or land on <strong>Campaign HQ</strong> to collect Networking income (${NETWORKING_INCOME.map((income, level) => `Lv.${level} = ${formatMoney(income * paydayMultiplier(gameState))}`).join(", ")}). Upgrade Networking after your first payday ($250M / $500M / $1B).</p>
+          <p><strong>Donor Ball / Donor Gala:</strong> Fees, penalties, and debate bids feed the Donor Ball pot (shown in the top bar). Landing on <strong>✦ Donor Gala</strong> collects the entire pot, after which the banker refills it to $200M.</p>
+        </details>
+        <details><summary>⚔️ Contests, Coalitions &amp; Approval</summary>
+          <p><strong>Contests:</strong> Once unlocked, contest one rival endorsement per turn by paying 2× list price + 2 Approval. Both sides roll two dice; defenders add bonuses for Campaign Centers (+1 each), HQ (+5), Military Base (+1), Home State (+1), and Regional Support (+1 for 3+ states in that region). Ties go to the defender.</p>
+          <p><strong>Coalitions (Color Sets):</strong> Own every stop in a color set for 20% cheaper buildings, 25% higher rival charges, and +1 Contest defense. Build while standing on that set or any corner square.</p>
+          <p><strong>Public Approval:</strong> High approval (8+) discounts open endorsements by 10–20% and adds +1/+2 to Contest rolls; negative approval (−8 or lower) increases prices and penalizes rolls.</p>
+        </details>
+        <details><summary>🏛️ Advanced Play &amp; Shortcuts</summary>
+          <p>In <strong>Advanced</strong> play, hire up to 3 staff (paid each round) in <em>Staff &amp; travel</em>, upgrade aircraft for free movement adjustments, check Monte Carlo projections in <em>Election Central</em>, and face timed debates and ethics inquiries.</p>
+          <p><strong>Keyboard Shortcuts:</strong> <kbd class="keycap dark">Space</kbd> rolls dice or ends turn, <kbd class="keycap dark">Enter</kbd> confirms single-button prompts, and <kbd class="keycap dark">Esc</kbd> closes modals.</p>
+        </details>
+      </div>`,
+    });
   }
   showModal({
     title: "Campaign: The Game — Rulebook",
@@ -2937,9 +2984,11 @@ function showModal({ title, body, buttons = [], wide = false, dismissible = true
   // Online rooms copy this markup to guests' screens, where the host's pixel positions wouldn't fit.
   const side = backdrop.classList.contains("docked") && innerWidth > 1060 && !document.querySelector(".room") && appEl.querySelector(".sidebar")?.getBoundingClientRect();
   if (side) {
+    const topbarBottom = appEl.querySelector(".topbar")?.getBoundingClientRect().bottom || 0;
+    const dockTop = Math.max(12, Math.ceil(topbarBottom) + 8, side.top);
     backdrop.classList.add("beside");
     backdrop.style.setProperty("--dock-left", `${side.left}px`);
-    backdrop.style.setProperty("--dock-top", `${Math.max(12, side.top)}px`);
+    backdrop.style.setProperty("--dock-top", `${dockTop}px`);
     backdrop.style.setProperty("--dock-width", `${side.width}px`);
   }
 
@@ -3002,75 +3051,122 @@ function openHQ() {
   const p = getCurrentPlayer(gameState);
   const [name, benefit] = powers[p.careerId];
   const waiting = p.powerReady > gameState.round;
-  function action(label, disabled, apply) {
-    return {label, disabled, onClick: () => {
-      apply();
-      if(p.team?.includes('manager')&&gameState.round%5===0&&p.extraHQ!==gameState.round)p.extraHQ=gameState.round;
-      else p.hqTurn = gameState.turnCount;
-      addLog(gameState, p.name + " • " + label);
-      persist();
-      renderGame();
-      showToast(label);
-    }};
+  const actions = [];
+  function reg(label, disabled, apply, cls = "btn-navy") {
+    const id = actions.length;
+    actions.push({
+      label,
+      disabled,
+      cls,
+      run: () => {
+        apply();
+        if (p.team?.includes("manager") && gameState.round % 5 === 0 && p.extraHQ !== gameState.round) p.extraHQ = gameState.round;
+        else p.hqTurn = gameState.turnCount;
+        addLog(gameState, p.name + " • " + label);
+        persist();
+        renderGame();
+        showToast(label);
+      },
+    });
+    return `<button type="button" class="btn btn-sm ${cls}" data-hq-action="${id}" ${disabled ? "disabled" : ""}>${escapeHtml(label)}</button>`;
   }
-  const buttons = [
-    action(name + (waiting ? " · round " + p.powerReady : " · free"), waiting, () => usePower(gameState,p)),
-    action("TV ads · $100M for +3 Approval", p.cash < 100, () => {p.cash -= 100; p.approval += 3;}),
-    action("Fundraiser · +$"+(p.team?.includes("finance")?120:100)+"M for −2 Approval", false, () => {p.cash += p.team?.includes("finance")?120:100; p.approval -= 2;})
-  ];
-  if (gameState.options.tabletop && !getContestBlock(gameState,p)) {
-    for (const rival of gameState.players.filter(x=>x!==p && !x.out)) {
-      const label = 'Attack ads against '+rival.name+' · $75M · +2 on contests this turn';
-      const ad = action(label,p.cash<75 || p.adsTurn===gameState.turnCount,()=>{
-        p.cash-=75;
-        p.adsTurn=gameState.turnCount;
-        p.adsTarget=rival.id;
-      });
-      ad.label=escapeHtml(label);
-      buttons.push(ad);
+
+  const powerBtn = reg(name + (waiting ? " · round " + p.powerReady : " · free"), waiting, () => usePower(gameState, p), "btn-primary");
+  const tvBtn = reg("TV ads · $100M for +3 Approval", p.cash < 100, () => { p.cash -= 100; p.approval += 3; }, "btn-emerald");
+  const fundAmt = p.team?.includes("finance") ? 120 : 100;
+  const fundBtn = reg(`Fundraiser · +$${fundAmt}M for −2 Approval`, false, () => { p.cash += fundAmt; p.approval -= 2; }, "btn-navy");
+
+  let editionBtns = "";
+  if (!p.editionEvent && gameState.options.year === 2008) {
+    editionBtns += reg("Economic forum · $50M for +2 Approval", p.cash < 50, () => { p.editionEvent = true; p.cash -= 50; p.approval += 2; }, "btn-emerald");
+  }
+  if (!p.editionEvent && gameState.options.year === 2024) {
+    editionBtns += reg("Small-dollar livestream · +$75M", false, () => { p.editionEvent = true; p.cash += 75; }, "btn-emerald");
+  }
+
+  let attackSection = "";
+  if (gameState.options.tabletop && !getContestBlock(gameState, p)) {
+    const attackBtns = gameState.players
+      .filter((x) => x !== p && !x.out)
+      .map((rival) => {
+        const label = "Attack ads vs. " + rival.name + " · $75M (+2 contests this turn)";
+        return reg(label, p.cash < 75 || p.adsTurn === gameState.turnCount, () => {
+          p.cash -= 75;
+          p.adsTurn = gameState.turnCount;
+          p.adsTarget = rival.id;
+        }, "btn-crimson");
+      })
+      .join("");
+    if (attackBtns) {
+      attackSection = `<div class="hq-section"><h4>⚔️ Attack Ads</h4><p>Boost your Contest rolls by +2 against one rival for the rest of this turn.</p><div class="hq-actions">${attackBtns}</div></div>`;
     }
   }
-  const held = getStandings(gameState).find(row=>row.p.id===p.id).statesWon;
-  const regions = Object.values(REGIONS).map(region=>{
-    const n=held.filter(code=>region.states.includes(code)).length;
-    return region.name+' '+n+(n>=3?' ★':'');
+
+  const held = getStandings(gameState).find((row) => row.p.id === p.id).statesWon;
+  const regions = Object.values(REGIONS).map((region) => {
+    const n = held.filter((code) => region.states.includes(code)).length;
+    return region.name + " " + n + (n >= 3 ? " ★" : "");
   });
-  if (gameState.options.advanced && gameState.options.tabletop && held.length>=3*((p.training||0)+1) && (p.training||0)<2) {
-    for (const [key,label] of [['field','Field team · 5% off endorsements'],['finance','Donor network · +$40M per payday']]) {
-      buttons.push(action('Train '+label,false,()=>{
-        p.training=(p.training||0)+1;
-        p.skills??={};
-        p.skills[key]=(p.skills[key]||0)+1;
-      }));
-    }
+
+  let trainSection = "";
+  if (gameState.options.tabletop && gameState.options.advanced) {
+    const canTrain = held.length >= 3 * ((p.training || 0) + 1) && (p.training || 0) < 2;
+    const trainBtns = canTrain
+      ? [["field", "Field team · 5% off endorsements"], ["finance", "Donor network · +$40M per payday"]]
+          .map(([key, label]) => reg("Train " + label, false, () => {
+            p.training = (p.training || 0) + 1;
+            p.skills ??= {};
+            p.skills[key] = (p.skills[key] || 0) + 1;
+          }, "btn-emerald"))
+          .join("")
+      : "";
+    trainSection = `<div class="hq-section"><h4>🎓 Staff Training</h4><p>Train at 3 and 6 states. Field team Lv.${p.skills?.field || 0} · Donor network Lv.${p.skills?.finance || 0}. Bonuses stack.</p>${trainBtns ? `<div class="hq-actions">${trainBtns}</div>` : ""}</div>`;
   }
-  if(!p.pledge) for(const pledge of ['Heartland','Big Tent', ...(!p.builtHQ?['Grassroots']:[])]){
-    buttons.push(action('Promise · '+pledge,false,()=>p.pledge=pledge));
-  }
-  if (!p.editionEvent && gameState.options.year===2008){
-    buttons.push(action("Economic forum · $50M for +2 Approval",p.cash<50,()=>{p.editionEvent=true;p.cash-=50;p.approval+=2}));
-  }
-  if (!p.editionEvent && gameState.options.year===2024){
-    buttons.push(action("Small-dollar livestream · +$75M",false,()=>{p.editionEvent=true;p.cash+=75}));
-  }
-  if (!p.donorDecision && gameState.options.format!=="grassroots") {
-    const decide = (cash, approval, secret=false) => {
+
+  const promiseBtns = !p.pledge
+    ? ["Heartland", "Big Tent", ...(!p.builtHQ ? ["Grassroots"] : [])]
+        .map((pledge) => reg("Promise · " + pledge, false, () => { p.pledge = pledge; }, "btn-navy"))
+        .join("")
+    : "";
+  const promiseStatus = p.pledge
+    ? `<strong>${escapeHtml(p.pledge)}</strong>${p.fulfilled ? " · fulfilled" : p.builtHQ && p.pledge === "Grassroots" ? " · missed" : " · in progress"}`
+    : "Make one campaign promise for a $150M bonus:";
+  const promiseSection = `<div class="hq-section"><h4>📜 Campaign Promise</h4><p>${promiseStatus} Hold 5 Midwest states (Heartland), 1 in each region (Big Tent), or win 10 states before building an HQ (Grassroots).</p>${promiseBtns ? `<div class="hq-actions">${promiseBtns}</div>` : ""}</div>`;
+
+  let donorSection = "";
+  if (!p.donorDecision && gameState.options.format !== "grassroots") {
+    const decide = (cash, approval, secret = false) => {
       p.donorDecision = true;
       p.cash += cash;
       p.approval += approval;
       if (secret && random() < 0.5) p.inquiryRound = gameState.round + 3;
     };
-    buttons.push(action("Disclose · +$300M, −4 Approval",false,()=>decide(300,-4)),
-      action("Accept privately · +$200M",false,()=>decide(200,0,true)),
-      action("Negotiate · 50% chance of $100M",false,()=>decide(random()<0.5?100:0,0)),
-      action("Decline · +3 Approval",false,()=>decide(0,3)));
+    const donorBtns =
+      reg("Disclose · +$300M, −4 Approval", false, () => decide(300, -4), "btn-navy") +
+      reg("Accept privately · +$200M", false, () => decide(200, 0, true), "btn-navy") +
+      reg("Negotiate · 50% chance of $100M", false, () => decide(random() < 0.5 ? 100 : 0, 0), "btn-navy") +
+      reg("Decline · +3 Approval", false, () => decide(0, 3), "btn-emerald");
+    donorSection = `<div class="hq-section"><h4>📞 Controversial Donor Call</h4><p>Answer once per campaign. Accepting privately has a 50% chance of leaking in 3 rounds (−5 Approval).</p><div class="hq-actions">${donorBtns}</div></div>`;
   }
-  showModal({title:"Campaign HQ",body:`<p>Choose one action per turn. You have ${formatMoney(p.cash)} and ${p.approval} Approval.</p>
-    ${gameState.options.tabletop ? `<p><b>Regional support</b> · ${regions.join(' · ')}<br>Control three states in a region for +1 on attacks and defense there.</p>` : ''}
-    ${gameState.options.tabletop && gameState.options.advanced ? `<p>Train at 3 and 6 states. Field team level ${p.skills?.field||0} · Donor network level ${p.skills?.finance||0}. Bonuses stack.</p>` : ''}
-    <p><b>${name}</b> · ${benefit}. Recharges every five rounds.</p>
-    <p>${p.pledge?p.pledge+(p.fulfilled?' · fulfilled':p.builtHQ&&p.pledge==='Grassroots'?' · missed':' · in progress'):'Make one promise'} · Hold five Midwest states (Heartland) or one in each region (Big Tent), or win ten states before building an HQ (Grassroots) for $150M.</p>
-    ${p.donorDecision||gameState.options.format==="grassroots" ? "" : "<p><b>A controversial donor calls.</b> You can answer once per campaign. A private donation has a 50% chance of leaking in three rounds, costing 5 Approval.</p>"}`,buttons});
+
+  showModal({
+    title: "Campaign HQ",
+    wide: true,
+    body: `<p style="margin-top:0">Choose one action per turn. You have <strong>${formatMoney(p.cash)}</strong> and <strong>${p.approval} Approval</strong>.</p>
+      ${gameState.options.tabletop ? `<div class="hq-section hq-meta"><strong>Regional support:</strong> ${regions.join(" · ")} <span class="muted">(3+ states in a region grants +1 on attacks &amp; defense there)</span></div>` : ""}
+      <div class="hq-section"><h4>⭐ ${escapeHtml(name)} &amp; Campaign Operations</h4><p>${escapeHtml(benefit)}. Career power recharges every 5 rounds.</p><div class="hq-actions">${powerBtn}${tvBtn}${fundBtn}${editionBtns}</div></div>
+      ${attackSection}${trainSection}${promiseSection}${donorSection}`,
+    buttons: [{ label: "Close", cls: "btn-ghost" }],
+    onMount: (el) => {
+      el.querySelectorAll("[data-hq-action]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const idx = Number(btn.dataset.hqAction);
+          closeModal();
+          actions[idx]?.run();
+        });
+      });
+    },
+  });
 }
 
 function tripSummary(tile, player) {
