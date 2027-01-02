@@ -60,7 +60,7 @@ import {
   getMaxDebateBid,
   roundsToDebate,
 } from "../engine/debate.js";
-import { getOpeningTip, isUnlocked } from "../engine/opening.js";
+import { getOpeningTip, isUnlocked, unlockRound } from "../engine/opening.js";
 import { nextDropoutRound } from "../engine/dropout.js";
 import {
   CONTEST_APPROVAL_COST,
@@ -971,6 +971,21 @@ export function renderGameShell(state, uiState = {}) {
     ? `<div class="guided-tip"><span>${escapeHtml(guidedHint.text)}</span><button type="button" class="guided-tip-close" data-dismiss-hint="${guidedHint.id}" aria-label="Dismiss tip">×</button></div>`
     : contestTipHTML;
 
+  // Tips share one fixed-height slot, and locked actions hold their place, so nothing below them moves
+  const seatEV = calculatePlayerEV(state, seat.id).ev;
+  const tipSlot = (tip) =>
+    `<div class="tip-slot">${tip || `<div class="guided-tip tip-idle"><span>${
+      buildInfo.hint
+        ? escapeHtml(buildInfo.hint)
+        : seatEV >= state.targetEV
+        ? `${seatEV} of ${state.targetEV} votes`
+        : `🏁 ${escapeHtml(seat.name)}: ${seatEV} votes, ${state.targetEV - seatEV} to go`
+    }</span></div>`}</div>`;
+  const locked = (label, when, attrs = "") =>
+    `<button type="button" class="btn btn-sm btn-ghost action-locked" disabled ${attrs}>🔒 ${label} · ${when}</button>`;
+  const lockedStack = (label, when) =>
+    `<button type="button" class="btn btn-sm btn-ghost btn-stack action-locked" disabled><span>🔒 ${label}</span><span class="btn-sub">${when}</span></button>`;
+
   const diceBoxHTML = `
     <div class="dice-box" title="${diceStale ? "Your turn — roll the dice" : `Last roll: ${d1} + ${d2}${d3 ? " + " + d3 : ""}`}">
       <div class="die ${diceRolling ? "rolling" : ""} ${diceStale ? "stale" : ""}">${diceStale ? "?" : d1}</div>
@@ -1022,10 +1037,10 @@ export function renderGameShell(state, uiState = {}) {
         <div class="mobile-map-card">
           ${renderUSMapSVG(state, true)}
         </div>
-        ${state.options.tabletop?tipHTML:hintHTML}
-        ${renderNewsTicker(state)}
+        ${tipSlot(state.options.tabletop?tipHTML:hintHTML)}
         ${renderMobileTrailStrip(state, current)}
         ${renderRegionBar(state)}
+        ${renderNewsTicker(state)}
       </section>
 
       ${state.options.tabletop?tableBoard(state,diceBoxHTML,makeTurnActions(true)):`<div class="board-wrap">
@@ -1074,46 +1089,47 @@ export function renderGameShell(state, uiState = {}) {
       <aside class="sidebar">
         <div class="panel panel-actions">
           ${state.options.tabletop?`<div class="seat5" style="--stripe:${current.color}"><b>${escapeHtml(current.name)} · ${formatMoney(current.cash)}</b> · ${current.approval} approval<div class="hand5">${hand(current)}</div><button class="btn btn-navy" data-zoom5>Zoom</button></div>`:'<h3>Campaign Actions</h3>'}
-          ${tipHTML}
-          ${isUnlocked(state, "travel") && state.options.format!=='grassroots' ? `<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel" ${current.isAI || current.inJail || state.rolledThisTurn || uiState.moving || diceRolling || state.phase !== "rolling" ? "disabled" : ""}>${seat.transport?"✈ Plan flight · free":"Roll with travel options · ±1 for $50M"}</button>` : ""}
+          ${tipSlot(tipHTML)}
+          ${state.options.compact || state.options.format==='grassroots' ? "" : isUnlocked(state, "travel") ? `<button class="btn btn-sm btn-navy" style="width:100%;margin-bottom:6px" id="travel" ${current.isAI || current.inJail || state.rolledThisTurn || uiState.moving || diceRolling || state.phase !== "rolling" ? "disabled" : ""}>${seat.transport?"✈ Plan flight · free":"Roll with travel options · ±1 for $50M"}</button>` : locked("Travel options", `round ${unlockRound("travel")}`, 'style="width:100%;margin-bottom:6px"')}
           <div class="quick-actions" style="margin-bottom:6px">
             <button class="btn btn-sm btn-navy" id="path-win" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" ? "disabled" : ""}>Path to ${state.targetEV}</button>
-            ${isUnlocked(state, "hq") ? `<button class="btn btn-sm btn-emerald" id="strategy" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" || current.hqTurn === state.turnCount ? "disabled" : ""}>Campaign HQ</button>` : ""}
+            ${isUnlocked(state, "hq") ? `<button class="btn btn-sm btn-emerald" id="strategy" ${uiState.moving || diceRolling || current.isAI || state.phase !== "rolling" || current.hqTurn === state.turnCount ? "disabled" : ""}>Campaign HQ</button>` : locked("HQ", `round ${unlockRound("hq")}`)}
           </div>
           <div class="quick-actions">
             ${showBuild ? `<button class="btn btn-sm btn-navy btn-stack" id="btn-open-build" title="${escapeHtml(buildInfo.tooltip)}" ${current.isAI || !buildInfo.enabled ? "disabled" : ""}>
               <span>${buildInfo.label}</span>
               ${buildInfo.sub ? `<span class="btn-sub">${escapeHtml(buildInfo.sub)}</span>` : ""}
-            </button>` : ""}
+            </button>` : lockedStack("Build Centers", "Need full color set")}
             ${showNet ? `<button class="btn btn-sm btn-emerald btn-stack" id="btn-upgrade-net" title="${escapeHtml(netTooltip)}" ${!canUpgradeNet ? "disabled" : ""}>
               <span>📶 Net +1</span>
               ${netSub ? `<span class="btn-sub">${escapeHtml(netSub)}</span>` : ""}
-            </button>` : ""}
+            </button>` : lockedStack("Net +1", "After 1st payday")}
             ${isUnlocked(state, "trade") ? `<button class="btn btn-sm btn-navy btn-stack" id="btn-open-trade" title="${escapeHtml(tradeTooltip)}" ${tradeDisabled ? "disabled" : ""}>
               <span>🤝 Trade</span>
               ${tradeSub ? `<span class="btn-sub">${escapeHtml(tradeSub)}</span>` : ""}
-            </button>` : ""}
+            </button>` : lockedStack("Trade", `Round ${unlockRound("trade")}`)}
             <button class="btn btn-sm btn-ghost btn-stack" id="btn-open-props">
               <span>📋 My Properties</span>
               <span class="btn-sub">${getPlayerProperties(state, current.id).length} held</span>
             </button>
             ${
-              state.options.contests && isUnlocked(state, "contests")
+              !state.options.contests
+                ? ""
+                : isUnlocked(state, "contests")
                 ? `<button class="btn btn-sm btn-crimson" id="btn-open-contest" style="grid-column:span 2" title="${escapeHtml(contestBlock || "Contest a rival's endorsement")}" ${current.isAI || contestBlock || uiState.moving || diceRolling ? "disabled" : ""}>⚔️ ${!current.isAI && (state.options.homeStart ? current.firstLap : current.laps < 1) ? "Contest (after Home Loop)" : !current.isAI && current.inJail ? "Contest (unavailable in Jail)" : !current.isAI && current.contestedThisTurn ? "Contest (1 per turn)" : "Contest an Endorsement"}</button>`
-                : ""
+                : locked("Contests", `round ${unlockRound("contests")}`, 'style="grid-column:span 2"')
             }
             ${
               !current.isAI && current.inspireCards > 0
-                ? `<button class="btn btn-sm btn-primary" id="btn-use-inspire" style="grid-column:span 2">✊ Play Inspire (+3 App, +$50M)</button>`
-                : ""
+                ? `<button class="btn btn-sm btn-primary" id="btn-use-inspire" title="Play Inspire: +3 approval and +$50M">✊ Play Inspire (${current.inspireCards})</button>`
+                : `<button type="button" class="btn btn-sm btn-ghost action-locked" disabled>✊ No Inspire cards</button>`
             }
             ${
               !current.isAI && current.unplacedMilitaryBases > 0
-                ? `<button class="btn btn-sm btn-primary" id="btn-place-base" style="grid-column:span 2">🎖 Place Military Base (${current.unplacedMilitaryBases} left)</button>`
-                : ""
+                ? `<button class="btn btn-sm btn-primary" id="btn-place-base" title="Place a Military Base: +10% rent">🎖 Place Base (${current.unplacedMilitaryBases})</button>`
+                : `<button type="button" class="btn btn-sm btn-ghost action-locked" disabled>🎖 No bases to place</button>`
             }
           </div>
-          ${buildInfo.hint && showBuild ? `<div class="action-hint">${escapeHtml(buildInfo.hint)}</div>` : ""}
         </div>
 
         <div class="panel panel-sidebar-main">

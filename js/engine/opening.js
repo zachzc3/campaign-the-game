@@ -10,6 +10,8 @@ export function isUnlocked(state, feature) {
   return !state.options?.gradual || state.round >= UNLOCK_ROUND[feature];
 }
 
+export const unlockRound = (feature) => UNLOCK_ROUND[feature];
+
 // One tip for each opening round, naming what just became available
 export function getOpeningTip(state) {
   if (!state.options?.gradual || state.phase !== "rolling") return null;
