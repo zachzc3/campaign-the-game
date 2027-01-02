@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="css/styles.css?v=65" />
+  <link rel="stylesheet" href="css/styles.css?v=66" />
 
   <script type="importmap">
     {"imports":{
@@ -32,15 +32,17 @@
       "./js/data/properties.js":"./js/data/properties.js?v=54",
       "./js/data/table.js":"./js/data/table.js?v=56",
       "./js/edition.js":"./js/edition.js?v=65",
-      "./js/engine/state.js":"./js/engine/state.js?v=65",
+      "./js/engine/state.js":"./js/engine/state.js?v=66",
       "./js/engine/contest.js":"./js/engine/contest.js?v=60",
-      "./js/ui/render.js":"./js/ui/render.js?v=65",
-      "./js/ui/stage.js":"./js/ui/stage.js?v=65",
+      "./js/ui/render.js":"./js/ui/render.js?v=66",
+      "./js/ui/stage.js":"./js/ui/stage.js?v=66",
       "./js/library.js":"./js/library.js?v=65",
       "./js/ui/electionnight.js":"./js/ui/electionnight.js?v=65",
-      "./js/ui/figures.js":"./js/ui/figures.js?v=65",
+      "./js/ui/figures.js":"./js/ui/figures.js?v=66",
       "./js/ui/studio.js":"./js/ui/studio.js?v=65",
       "./js/ui/tokens.js":"./js/ui/tokens.js?v=65",
+      "./js/data/looks.js":"./js/data/looks.js?v=66",
+      "./js/ui/editor.js":"./js/ui/editor.js?v=66",
       "./js/ui/table.js":"./js/ui/table.js?v=65"
     }}
   </script>
@@ -63,7 +65,7 @@
       startup.querySelector('button').hidden = false;
     }
     const slowLoad = setTimeout(() => showRetry('Still loading… You can wait or try again.'), 12000);
-    import('./js/main.js?d=64').catch(error => {
+    import('./js/main.js?d=65').catch(error => {
       console.error('Campaign failed to start', error);
       showRetry('The game could not load. Check your connection and try again.');
     }).finally(() => clearTimeout(slowLoad));

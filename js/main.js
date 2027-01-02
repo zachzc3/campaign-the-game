@@ -21,6 +21,7 @@ import { MATE_HOME_BONUS, MATE_MAP, NETWORKING_INCOME, NETWORKING_UPGRADE_COST, 
 import { LEAKS_DECK, OCTOBER_SURPRISES_DECK, SPECIAL_ABILITY_CARDS } from "./data/cards.js";
 import {
   DEFAULT_OPTIONS,
+  PLAYER_COLORS,
   GUIDED_OPTIONS,
   REGION_BONUS,
   addLog,
@@ -124,6 +125,8 @@ import {
   renderTickets,
 } from "./ui/render.js";
 import { face, faceOf } from "./ui/figures.js";
+import { openEditor } from "./ui/editor.js";
+import { savedLook, saveLook } from "./data/looks.js";
 import { renderEvChartSVG } from "./ui/usmap.js";
 import { runElectionNight } from "./ui/electionnight.js";
 import { shutter, playCard, playCash, playDice, playGavel, playStateWin, toggleMute } from "./ui/audio.js";
@@ -138,7 +141,8 @@ const newBot = (careerId) => ({ name: "", isAI: true, careerId, personalityId: "
 // The next candidate nobody is running as, with a board piece nobody has
 const nextCandidate = (isAI) => {
   const open = ["tech_mogul", "military_leader", "public_organizer", "governor", "civil_rights"].find((id) => !setupPlayers.some((p) => p.careerId === id));
-  return { ...newBot(open), isAI, ...castAs(open, setupPlayers.length) };
+  const used = setupPlayers.map((p, i) => p.color ?? i);
+  return { ...newBot(open), isAI, color: PLAYER_COLORS.findIndex((_, i) => !used.includes(i)), ...castAs(open, setupPlayers.length) };
 };
 const castAs = (careerId, seat) => {
   const { name, piece } = characterOf(careerId);
@@ -348,6 +352,34 @@ function renderSetup() {
     renderSetup();
     appEl.querySelector(`[data-seat="${seat}"][aria-pressed=true]`).focus({preventScroll:true});
   });
+  appEl.querySelectorAll("[data-color]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      // Taking another seat's color gives them yours
+      setupPlayers.forEach((p, i) => (p.color ??= i));
+      const me = setupPlayers[uiState.activeSeat];
+      const color = Number(btn.dataset.color);
+      const other = setupPlayers.find((p) => p !== me && p.color === color);
+      if (other) other.color = me.color;
+      me.color = color;
+      renderSetup();
+      appEl.querySelector(`[data-color="${color}"]`).focus({ preventScroll: true });
+    });
+  });
+  appEl.querySelector("[data-edit-look]").addEventListener("click", () => {
+    const seat = setupPlayers[uiState.activeSeat];
+    openEditor({
+      careerId: seat.careerId,
+      look: savedLook(seat.careerId),
+      color: PLAYER_COLORS[seat.color ?? uiState.activeSeat].hex,
+      show: showModal,
+      onSave: (look) => {
+        saveLook(seat.careerId, look);
+        seat.picked = true;
+        renderSetup();
+        appEl.querySelector("[data-edit-look]").focus({ preventScroll: true });
+      },
+    });
+  });
   document.getElementById("btn-resume-save")?.addEventListener("click", () => {
     const saved = loadGameState();
     if (saved) {
@@ -378,8 +410,8 @@ function renderSetup() {
   });
   appEl.querySelectorAll("[data-remove-player]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      // Everyone after this seat moves up one, so pin the pieces they were shown with
-      setupPlayers.forEach((p, i) => (p.piece ??= i));
+      // Everyone after this seat moves up one, so pin the pieces and colors they were shown with
+      setupPlayers.forEach((p, i) => ((p.piece ??= i), (p.color ??= i)));
       const gone = Number(btn.dataset.removePlayer);
       setupPlayers.splice(gone, 1);
       if (uiState.activeSeat >= gone) uiState.activeSeat--;
@@ -570,6 +602,7 @@ function startGame() {
   applyStyle(gameState);
   // A candidate picked on the stage keeps their own face over the studio portrait
   for (const p of gameState.players) if (p.brand?.face && setupPlayers[p.index].picked) p.brand.face = p.careerId;
+  for (const p of gameState.players) p.look = savedLook(p.brand?.face || p.careerId);
   useStream(gameState.options);
   gameState.started=Date.now();
   uiState.seenCalls=0;
@@ -2930,6 +2963,7 @@ function showModal({ title, body, buttons = [], wide = false, dismissible = true
     const idx = Number(btn.dataset.modalBtn);
     btn.addEventListener("click", () => {
       const fn = buttons[idx].onClick;
+      if (buttons[idx].stay) return fn(backdrop);
       closeModal();
       if (fn) fn(backdrop); // the closed window, so handlers can still read its fields
     });

@@ -3326,3 +3326,37 @@ html{scrollbar-gutter:stable}
 .piece-picker button:hover{background:#fff8}
 .piece-picker button[aria-pressed=true]{background:#fff;box-shadow:0 2px 7px #5a441f55}
 .seat-token{float:left;width:30px;margin:2px 8px 0 0}
+
+/* Player colors and the character editor */
+.rally-left{display:flex;flex-direction:column;justify-content:space-between;gap:14px;min-width:0}
+.color-picker{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;max-width:440px;margin-top:6px}
+.color-picker button,.looks-swatches button{aspect-ratio:1;min-width:0;padding:0;border:3px solid #fff;border-radius:50%;background:var(--swatch);color:#fff;font:800 12px Inter,sans-serif;cursor:pointer;box-shadow:0 0 0 1.5px #b9c2d0}
+.color-picker button[aria-pressed=true],.looks-swatches button[aria-pressed=true]{box-shadow:0 0 0 3px var(--navy)}
+.edit-face{position:relative;flex:none;padding:0;border:0;background:none;border-radius:50%;cursor:pointer;line-height:0}
+.edit-face span{position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);padding:4px 10px;border:1.5px solid var(--gold);border-radius:99px;background:#fffaf0;color:var(--navy);font:800 11.5px/1.2 Inter,sans-serif;white-space:nowrap;box-shadow:0 2px 5px #0003}
+.edit-face:hover span{background:var(--gold)}
+:is(.edit-face,.color-picker button,.looks button):focus-visible{outline:3px solid #2563eb;outline-offset:3px}
+.looks-backdrop .modal{max-width:900px}
+.looks{display:grid;grid-template-columns:220px minmax(0,1fr);gap:22px;align-items:start}
+.looks-preview{position:sticky;top:0;display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 10px 10px;border-radius:14px;background:radial-gradient(ellipse at 50% 0,#2c4f92,#122448 70%)}
+.looks-preview .rally-svg{width:auto;height:min(270px,36vh);filter:none}
+.looks fieldset{margin:0 0 14px;padding:0;border:0;min-width:0}
+.looks legend{padding:0;margin-bottom:6px;font-size:13px;font-weight:800;color:#243551}
+.looks-chips>div{display:flex;flex-wrap:wrap;gap:6px}
+.looks-chips button{padding:7px 12px;border:1.5px solid #cbd5e1;border-radius:99px;background:#fff;color:var(--ink);font:600 13px Inter,sans-serif;cursor:pointer}
+.looks-chips button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff}
+.looks-swatches>div{display:grid;grid-template-columns:repeat(auto-fill,34px);gap:8px;padding:3px}
+.looks-faces>div{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px}
+.looks-faces button{min-width:0;padding:6px 2px 5px;border:2px solid transparent;border-radius:12px;background:#fff;color:var(--ink);cursor:pointer}
+.looks-faces button[aria-pressed=true]{border-color:var(--navy);box-shadow:0 2px 6px #182e5133}
+.looks-faces small{display:block;margin-top:4px;font-size:11px;font-weight:600}
+@media(max-width:640px){
+ .looks-backdrop .modal-body{padding-top:0}
+ .looks{grid-template-columns:minmax(0,1fr);gap:12px}
+ .looks-preview{z-index:2;flex-direction:row;justify-content:center;gap:26px;margin:0 -20px;padding:10px;border-radius:0}
+ .looks-preview .face{width:112px;height:112px}.looks-preview .rally-svg{height:130px}
+ .looks-faces>div{grid-template-columns:repeat(auto-fill,minmax(68px,1fr))}
+ .looks-backdrop .modal-footer{gap:6px;padding:10px}.looks-backdrop .modal-footer .btn{min-width:0;padding-inline:11px}
+}
+@media(max-width:560px){.rally-job+p{margin-top:15px}.rally-bio{min-height:284px}.color-picker{grid-template-columns:repeat(5,40px);justify-content:space-between;gap:8px}.rally-bio .edit-face{grid-row:1/3;width:78px;height:78px}}
+@media(max-width:380px){.rally-bio{min-height:304px}}

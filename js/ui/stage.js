@@ -2,11 +2,14 @@
 import { characterOf, pieces, powers } from "../engine/campaign.js";
 import { CAREERS, CAREER_MAP } from "../data/careers.js";
 import { PERSONALITIES, PERSONALITY_MAP } from "../data/personalities.js";
-import { PLAYER_COLORS } from "../engine/state.js";
+import { MAX_SEATS, PLAYER_COLORS } from "../engine/state.js";
 import { escapeHtml as e } from "./render.js";
+import { savedLook } from "../data/looks.js";
 import { face, figure } from "./figures.js";
 import { token } from "./tokens.js";
 
+// Seats start with the first four colors
+const colorOf = (players, seat) => PLAYER_COLORS[players[seat].color ?? seat].hex;
 
 const BIOS = {
   senator: "Three terms in the Senate, and every committee chair owes a favor.",
@@ -21,7 +24,7 @@ const BIOS = {
 
 function seatStrip(players, active, fixedField) {
   const seats = players.map((p, i) => {
-    const color = PLAYER_COLORS[i].hex;
+    const color = colorOf(players, i);
     return `<div class="seat-chip ${i === active ? "on" : ""}" style="--seat:${color}">
       <button type="button" class="seat-pick" data-seat-pick="${i}" aria-pressed="${i === active}">
         <span class="seat-token">${token(p.piece ?? i, color)}</span><b>${e(p.name || characterOf(p.careerId).name)}</b>
@@ -30,27 +33,38 @@ function seatStrip(players, active, fixedField) {
         i && !fixedField ? `<button type="button" class="remove-player" data-remove-player="${i}" aria-label="Remove ${e(p.name || "rival")}" title="Remove">×</button>` : ""
       }</div>`;
   });
-  if (players.length < PLAYER_COLORS.length)
+  if (players.length < MAX_SEATS)
     seats.push(`<div class="seat-chip seat-add"><b>＋ Add a player</b><div>
       <button type="button" class="btn btn-sm btn-navy" data-add-player="human">👤 Human</button>
       <button type="button" class="btn btn-sm btn-navy" data-add-player="ai">🤖 AI rival</button></div></div>`);
-  while (seats.length < PLAYER_COLORS.length) seats.push(`<div class="seat-chip seat-open">Open seat</div>`);
+  while (seats.length < MAX_SEATS) seats.push(`<div class="seat-chip seat-open">Open seat</div>`);
   return `<div class="seat-strip">${seats.join("")}</div>`;
+}
+
+function colorPicker(players, active) {
+  const mine = players[active].color ?? active;
+  return `<div><div class="piece-label">Color · ${PLAYER_COLORS[mine].name}</div>
+    <div class="color-picker">${PLAYER_COLORS.map((c, i) => {
+      const seat = players.findIndex((p, n) => (p.color ?? n) === i);
+      const taken = seat >= 0 && seat !== active;
+      const label = taken ? `${c.name}, swap with seat ${seat + 1}` : c.name;
+      return `<button type="button" data-color="${i}" style="--swatch:${c.hex}" aria-pressed="${i === mine}" aria-label="${label}" title="${label}">${taken ? seat + 1 : ""}</button>`;
+    }).join("")}</div></div>`;
 }
 
 export function renderStage(players, ui, fixedField) {
   const active = Math.min(ui.activeSeat || 0, players.length - 1);
   const me = players[active];
-  const color = PLAYER_COLORS[active].hex;
+  const color = colorOf(players, active);
   const career = CAREER_MAP[me.careerId];
   const persona = me.isAI ? PERSONALITY_MAP[me.personalityId] : null;
   const figures = CAREERS.map((c) => {
     const here = players.map((p, i) => i).filter((i) => players[i].careerId === c.id);
     const seat = here.includes(active) ? active : here[0];
     const lit = here.length > 0;
-    return `<button type="button" class="rally-fig ${lit ? "lit" : ""} ${seat === active ? "on" : ""} ${ui.justPicked === c.id ? "enter" : ""}" ${lit ? `style="--seat:${PLAYER_COLORS[seat].hex}"` : ""} data-pick-career="${c.id}" aria-pressed="${seat === active}" aria-label="${characterOf(c.id).name}, ${c.name}${lit ? `, taken by seat ${seat + 1}` : ""}">
-      ${here.length ? `<span class="rally-tags">${here.map((i) => `<i style="background:${PLAYER_COLORS[i].hex}">${i || players[0].isAI ? `Seat ${i + 1}` : "You"}</i>`).join("")}</span>` : ""}
-      ${figure(c.id)}
+    return `<button type="button" class="rally-fig ${lit ? "lit" : ""} ${seat === active ? "on" : ""} ${ui.justPicked === c.id ? "enter" : ""}" ${lit ? `style="--seat:${colorOf(players, seat)}"` : ""} data-pick-career="${c.id}" aria-pressed="${seat === active}" aria-label="${characterOf(c.id).name}, ${c.name}${lit ? `, taken by seat ${seat + 1}` : ""}">
+      ${here.length ? `<span class="rally-tags">${here.map((i) => `<i style="background:${colorOf(players, i)}">${i || players[0].isAI ? `Seat ${i + 1}` : "You"}</i>`).join("")}</span>` : ""}
+      ${figure(c.id, savedLook(c.id))}
       <span class="rally-sign"><b>${characterOf(c.id).name}</b><small>${c.shortName}</small></span>
     </button>`;
   }).join("");
@@ -65,8 +79,8 @@ export function renderStage(players, ui, fixedField) {
       <div class="rally-floor">${figures}</div>
     </div>
     <div class="rally-card" style="--seat:${color}">
-      <div class="rally-bio">
-        ${face(career.id, color, 112)}
+      <div class="rally-left"><div class="rally-bio">
+        <button type="button" class="edit-face" data-edit-look="${career.id}" aria-label="Edit how ${characterOf(career.id).name} looks">${face({ ...savedLook(career.id), id: career.id }, color, 112)}<span>✏️ Edit</span></button>
         <div>
           <h3>${characterOf(career.id).name}</h3>
           <div class="rally-job">${career.icon} ${career.name}</div>
@@ -75,6 +89,7 @@ export function renderStage(players, ui, fixedField) {
           <p><b>${powers[career.id][0]}:</b> ${powers[career.id][1]} every five rounds</p>
         </div>
       </div>
+      ${colorPicker(players, active)}</div>
       <div class="rally-controls">
         <label>Name<input type="text" data-setup-name="${active}" value="${e(me.name)}" placeholder="${characterOf(me.careerId).name}" maxlength="22" /></label>
         <div class="rally-pair">

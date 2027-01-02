@@ -22,11 +22,18 @@ export const GUIDED_OPTIONS = {
 
 export const SAVE_KEY = "campaign_the_game_save_v5" /* v5: 80-space Tabletop board with mayors, so v4 saves no longer fit */;
 
+export const MAX_SEATS = 4;
 export const PLAYER_COLORS = [
   { id: "dem", name: "Royal Blue", hex: "#1d4ed8", light: "#dbeafe" },
   { id: "rep", name: "Crimson Red", hex: "#b91c1c", light: "#fee2e2" },
   { id: "ind", name: "Campaign Gold", hex: "#b45309", light: "#fef3c7" },
   { id: "grn", name: "Emerald Green", hex: "#047857", light: "#d1fae5" },
+  { id: "purple", name: "Purple", hex: "#7e22ce", light: "#f3e8ff" },
+  { id: "pink", name: "Magenta", hex: "#be185d", light: "#fce7f3" },
+  { id: "teal", name: "Teal", hex: "#0e7490", light: "#cffafe" },
+  { id: "olive", name: "Olive", hex: "#4d7c0f", light: "#ecfccb" },
+  { id: "slate", name: "Slate", hex: "#475569", light: "#e2e8f0" },
+  { id: "cocoa", name: "Cocoa", hex: "#713f12", light: "#f0e2d0" },
 ];
 
 export const DEFAULT_OPTIONS = {
@@ -104,7 +111,7 @@ export function createGameState(playerConfigs, rawOptions = {}) {
 
   const players = playerConfigs.map((cfg, idx) => {
     const career = CAREER_MAP[cfg.careerId];
-    const color = PLAYER_COLORS[idx % PLAYER_COLORS.length];
+    const color = PLAYER_COLORS[cfg.color ?? idx] || PLAYER_COLORS[idx];
     const character = cfg.isAI && characterOf(career.id).name;
     let name = cfg.name?.trim() || character || `Candidate ${idx + 1}`;
     if (usedNames.has(name)) name += ` ${idx + 1}`;

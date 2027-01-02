@@ -22,7 +22,6 @@ import { getHeadline } from "../engine/news.js";
 import { canSwapGoal, getGoal, getGoalProgress } from "../engine/goals.js";
 import { getLine, getPersonality, getTopGrudge } from "../engine/personality.js";
 import {
-  PLAYER_COLORS,
   calculatePlayerEV,
   formatMoney,
   getApprovalTier,
