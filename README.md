@@ -24,6 +24,10 @@ For a shared board, use the served version. Choose Play online, host a room, and
 
 Election Central samples 300 allocations of outstanding votes or 1,000 with a pollster. It holds won states fixed and weights remaining votes by cash, approval and endorsements. These are estimates of the current position. Future purchases, trades and the election deadline can change the outcome.
 
+## Card photos
+
+Click any board card or map state for its details and a photo of the state house or city hall, even while a purchase is waiting. Photos come from Wikimedia Commons, cropped; credits and licenses are in `js/data/photos.js` and under each picture. Springfield shows its Old State Capitol because Commons has no photo of its city hall.
+
 ## Checks
 
 Run with Node 24 or a compatible runtime.
@@ -36,6 +40,7 @@ node tests/opening.mjs
 node tests/auction.mjs
 node tests/casual.mjs
 node tests/hint.mjs
+node tests/photos.mjs
 ```
 
 ## How to Win

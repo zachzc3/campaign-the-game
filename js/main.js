@@ -121,6 +121,7 @@ import {
   renderRouteBody,
   renderSetInspector,
   renderSetupScreen,
+  renderOfficePhotos,
   renderStateInspector,
   renderTickets,
 } from "./ui/render.js";
@@ -263,6 +264,14 @@ function bindKeyboardShortcuts() {
   document.addEventListener("keydown", (e) => {
     const tag = e.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+    if (modalRoot.querySelector(".info-layer")) {
+      if (e.key === "Escape" || (e.key === "Enter" && !e.target.closest?.("a"))) {
+        e.preventDefault();
+        closeInfo();
+      }
+      return;
+    }
 
     const modal = modalRoot.querySelector(".modal");
     if (modal) {
@@ -902,16 +911,15 @@ function renderGame() {
       const idx = Number(el.dataset.tileIndex);
       const tile = BOARD_TILES[idx];
       if (tile.type === "property") {
-        showModal({
+        showInfo({
           title: tile.fullName,
-          body: renderDeedCard(gameState, tile.propertyId),
-          buttons: [{ label: "Close", cls: "btn-navy" }],
+          body: `<div class="card-info">${renderOfficePhotos([tile.propertyId])}${renderDeedCard(gameState, tile.propertyId)}</div>`,
+          wide: true,
         });
       } else {
-        showModal({
+        showInfo({
           title: tile.fullName,
           body: `<p style="font-size:14px">${getTileHelp(tile)}</p>`,
-          buttons: [{ label: "Close", cls: "btn-navy" }],
         });
       }
     });
@@ -929,10 +937,9 @@ function renderGame() {
     });
     el.addEventListener("mouseleave", () => maps.forEach((map) => map.classList.remove("focus-region")));
     el.addEventListener("click", () => {
-      showModal({
+      showInfo({
         title: `The ${REGIONS[regionId].name}`,
         body: renderRegionBody(gameState, regionId),
-        buttons: [{ label: "Close", cls: "btn-navy" }],
       });
     });
   });
@@ -954,10 +961,9 @@ function renderGame() {
     el.addEventListener("mouseleave", hideLens);
     el.addEventListener("click", () => {
       const code = el.dataset.state;
-      showModal({
+      showInfo({
         title: `State Overview: ${STATES[code].name}`,
-        body: renderStateInspector(gameState, code),
-        buttons: [{ label: "Close", cls: "btn-navy" }],
+        body: renderStateInspector(gameState, code) + renderOfficePhotos(getStateProperties(code).map((prop) => prop.id)),
         wide: true,
       });
     });
@@ -1453,7 +1459,7 @@ function propertySummary(prop) {
   const set = PROPERTY_SETS[prop.setId];
   return `<p><span class="set-dot" style="background:${set.color}"></span>${set.name} · charges visitors ${formatMoney(prop.rents[0])}</p>`;
 }
-const foldedDeed = (propertyId) => `<details><summary>Full endorsement card</summary>${renderDeedCard(gameState, propertyId)}</details>`;
+const foldedDeed = (propertyId) => `<details><summary>Full endorsement card</summary>${renderOfficePhotos([propertyId])}${renderDeedCard(gameState, propertyId)}</details>`;
 
 // One person bidding: a single choice instead of a new window for every counter-bid
 function openMaxBid(player, propertyId, { price, leaderId, intro, exclude }, finish) {
@@ -3061,7 +3067,40 @@ function showModal({ title, body, buttons = [], wide = false, dismissible = true
     });
   });
 
+  // A docked choice leaves the board in view, so its cards and map can still be looked up
+  if (backdrop.classList.contains("docked")) {
+    const under = (e) =>
+      e.target !== backdrop ? null : document.elementsFromPoint(e.clientX, e.clientY).map((el) => el.closest("#app [data-tile-index], #app [data-state]")).find(Boolean);
+    backdrop.addEventListener("click", (e) => {
+      under(e)?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    backdrop.addEventListener("mousemove", (e) => {
+      backdrop.style.cursor = under(e) ? "pointer" : "";
+    });
+  }
+
   if (onMount) onMount(backdrop);
+}
+
+// Reference windows open above whatever is showing, so looking something up never cancels a pending choice
+function showInfo({ title, body, wide = false }) {
+  closeInfo();
+  const layer = document.createElement("div");
+  layer.className = "modal-backdrop info-layer";
+  layer.innerHTML = `
+    <div class="modal ${wide ? "wide" : ""}" role="dialog" aria-modal="true">
+      <div class="modal-header"><h2>${title}</h2><button class="modal-close" aria-label="Close">×</button></div>
+      <div class="modal-body">${body}</div>
+      <div class="modal-footer"><button class="btn btn-navy" data-info-close>Close</button></div>
+    </div>`;
+  layer.addEventListener("click", (e) => {
+    if (e.target === layer || e.target.closest(".modal-close, [data-info-close]")) closeInfo();
+  });
+  modalRoot.appendChild(layer);
+}
+
+function closeInfo() {
+  modalRoot.querySelector(".info-layer")?.remove();
 }
 
 function closeModal() {

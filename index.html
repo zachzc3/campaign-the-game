@@ -18,13 +18,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-  <link rel="stylesheet" href="css/styles.css?v=67" />
+  <link rel="stylesheet" href="css/styles.css?v=68" />
 
   <script type="importmap">
     {"imports":{
       "./js/engine/opening.js":"./js/engine/opening.js?v=62",
       "./js/data/uspaths.js":"./js/data/uspaths.js?v=55",
-      "./js/ui/usmap.js":"./js/ui/usmap.js?v=55",
+      "./js/ui/usmap.js":"./js/ui/usmap.js?v=68",
       "./js/engine/ai.js":"./js/engine/ai.js?v=54",
       "./js/engine/table.js":"./js/engine/table.js?v=56",
       "./js/engine/campaign.js":"./js/engine/campaign.js?v=65",
@@ -34,7 +34,8 @@
       "./js/edition.js":"./js/edition.js?v=67",
       "./js/engine/state.js":"./js/engine/state.js?v=66",
       "./js/engine/contest.js":"./js/engine/contest.js?v=60",
-      "./js/ui/render.js":"./js/ui/render.js?v=67",
+      "./js/data/photos.js":"./js/data/photos.js?v=68",
+      "./js/ui/render.js":"./js/ui/render.js?v=68",
       "./js/ui/stage.js":"./js/ui/stage.js?v=66",
       "./js/library.js":"./js/library.js?v=65",
       "./js/ui/electionnight.js":"./js/ui/electionnight.js?v=65",
@@ -65,7 +66,7 @@
       startup.querySelector('button').hidden = false;
     }
     const slowLoad = setTimeout(() => showRetry('Still loading… You can wait or try again.'), 12000);
-    import('./js/main.js?d=67').catch(error => {
+    import('./js/main.js?d=68').catch(error => {
       console.error('Campaign failed to start', error);
       showRetry('The game could not load. Check your connection and try again.');
     }).finally(() => clearTimeout(slowLoad));

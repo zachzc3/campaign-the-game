@@ -9,7 +9,12 @@ import { getStateProperties } from "../data/properties.js";
 import { getStoryIn } from "../engine/modifiers.js";
 import { getPlayerById, getStateControl, getStateOwnershipBreakdown } from "../engine/state.js";
 
+// The page can hold a desktop and a phone map at once. Each needs its own gradient ids, because a
+// gradient inside a hidden map paints nothing.
+let mapId = 0;
+
 export function renderUSMapSVG(state, interactive = true) {
+  mapId++;
   const defs = [];
   const statePaths = [];
   const labels = [];
@@ -37,7 +42,7 @@ export function renderUSMapSVG(state, interactive = true) {
       statusLabel = `All ${st.ev} EV won by ${p.name}`;
     } else if (ownedCount > 0) {
       // Build a sharp horizontal split-color linearGradient showing exact share of endorsements!
-      const gradId = `sg_${code}`;
+      const gradId = `sg${mapId}_${code}`;
       const segments = [];
       let cursor = 0;
       const orderedOwners = Object.keys(counts).sort((a, b) => (a === "__none__" ? 1 : b === "__none__" ? -1 : a.localeCompare(b)));
@@ -91,7 +96,7 @@ export function renderUSMapSVG(state, interactive = true) {
       stroke = "#0f172a";
       textFill = "#ffffff";
     } else if (ownedCount > 0) {
-      fill = `url(#sg_${code})`;
+      fill = `url(#sg${mapId}_${code})`;
       stroke = "#92400e";
     }
     return `

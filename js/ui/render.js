@@ -1,3 +1,4 @@
+import { PHOTOS } from "../data/photos.js";
 import {stopState} from '../data/table.js'
 import {gold,tableBoard,hand} from './table.js'
 import {ladder,votes} from '../data/table.js'
@@ -1230,6 +1231,23 @@ export function renderDeedCard(state, propertyId) {
       </div>
     </div>
   `;
+}
+
+// The state house or city hall behind each endorsement. Quick Play stops show one for every state they cover.
+export function renderOfficePhotos(propertyIds) {
+  const keys = propertyIds.flatMap((id) => {
+    const prop = PROPERTY_MAP[id];
+    return prop.members || [prop.role === "mayor" && PHOTOS[id] ? id : prop.state];
+  });
+  const shots = keys.filter((key) => PHOTOS[key]).map((key) => {
+    const [building, city, artist, license, source] = PHOTOS[key];
+    return `<figure class="office-photo">
+      <img src="img/offices/${key}.webp" alt="${escapeHtml(building)}, ${escapeHtml(city)}" width="800" height="500" loading="lazy">
+      <figcaption><strong>${escapeHtml(building)}</strong><span>${escapeHtml(city)}</span>
+        <a href="${escapeHtml(source)}" target="_blank" rel="noopener">Photo: ${escapeHtml(artist)} · ${escapeHtml(license)} (cropped)</a></figcaption>
+    </figure>`;
+  });
+  return shots.length ? `<div class="office-photos">${shots.join("")}</div>` : "";
 }
 
 export function renderStateInspector(state, stateCode) {
