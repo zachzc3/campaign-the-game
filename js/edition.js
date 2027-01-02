@@ -17,17 +17,43 @@ export function edition(year=2016){
 }
 export function cover(saved){
   return `<main class="cover"><section>
-    <div class="seal">★</div><small>PRESIDENTIAL ELECTION &nbsp; / &nbsp; TABLETOP 5.1</small>
+    <div class="seal">★</div><small>THE RACE TO 270</small>
     <h1>Campaign<span>The Game</span></h1>
     <p>Win endorsements. Flip states. Take the White House.</p>
     ${saved?'<button id="resume">Continue campaign →</button>':''}
-    <button id="quick">Quick Play →<em>40 stops · 30 rounds · First to 270</em></button>
-    <button id="custom">Full Campaign · 270 votes<em>Custom rules · Advanced adds staff and polls</em></button>
-    <div class="play-pair"><button id="online">Online · Beta</button><button id="learn">Learn to Play</button></div>
-    <button id="daily">Daily Challenge<em>Race to 270 · resets at 00:00 UTC</em></button>
+    <button id="quick">Quick Play →<em>One rival · 30 rounds · ~15–25 min</em></button>
+    <button id="custom">New Campaign<em>Full board · Custom rules · 45+ min est.</em></button>
+    <div class="play-pair"><button id="online">Multiplayer<em>Online beta</em></button><button id="daily">Daily Challenge<em>New at 00:00 UTC</em></button></div>
+    <button id="learn">Learn to Play →</button>
     <footer><button id="career">Road to the White House</button> · <button id="records">Presidential Library</button></footer><div id="settings4"><button id="music4">♫ Music</button><button id="theme4">Change theme</button><button id="style4">Candidate studio</button></div>
-    </section><aside><svg aria-hidden="true" viewBox="0 0 976 595">${Object.entries(STATE_PATHS).map(([k,d],i)=>`<path d="${d}" style="--delay:${i*.09}s"/>`).join('')}</svg>
+    </section><aside><div class="returns"><small>Election night preview</small>
+    <div class="counts"><strong></strong><span>270 TO WIN</span><strong></strong></div>
+    <div class="balance"></div></div><svg aria-hidden="true" viewBox="0 0 976 595">${Object.entries(STATE_PATHS).map(([k,d],i)=>`<path d="${d}" data-code="${k}"/>`).join('')}</svg>
     <small>50 STATES &amp; D.C. &nbsp; ★ &nbsp; 538 ELECTORAL VOTES</small></aside></main>`
+}
+// The preview runs independently of the seeded campaign random stream.
+export function preview(root){
+  const paths = [...root.querySelectorAll('path[data-code]')]
+  const [left,right] = root.querySelectorAll('.counts strong')
+  const bar = root.querySelector('.balance')
+  const sides = paths.map((_,i)=>i%2)
+  let step = 0
+  function update(){
+    if(!root.isConnected) return
+    let votes = 0
+    paths.forEach((path,i)=>{
+      path.style.fill = sides[i] ? '#ce514e' : '#467cd2'
+      if(!sides[i]) votes += base[path.dataset.code]
+    })
+    left.textContent = votes
+    right.textContent = 538-votes
+    bar.style.setProperty('--blue',votes/538*100+'%')
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const index = step++ * 19 % paths.length
+    sides[index] ^= 1
+    setTimeout(update,2400)
+  }
+  update()
 }
 // Training teaches Quick Play, and its last step starts a Quick Play game.
 export const lessons=[

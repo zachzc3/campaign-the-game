@@ -6,12 +6,12 @@ import {configure,begin,formats,races,news} from './engine/advanced.js'
 import {flight,polls,office,debate,localEvent,investigation} from './ui/advanced.js'
 import {career,ladder,library,download,table,archive} from './library.js'
 import {pauseMusic,settings,applyStyle} from './ui/studio.js'
-import {cover,lessons,edition,records,track} from './edition.js'
+import {preview,cover,lessons,edition,records,track} from './edition.js'
 import {useStream,random} from './random.js'
 // Main application controller for Campaign: The Game (v2)
 
 import { BOARD_TILES } from "./data/board.js";
-import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS, getSetProperties } from "./data/properties.js";
+import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS, getStateProperties, getSetProperties } from "./data/properties.js";
 import { REGIONS, REGION_OF } from "./data/regions.js";
 import { STATES } from "./data/states.js";
 import { GOALS, GOAL_APPROVAL, GOAL_MAP, GOAL_SWAP_COST } from "./data/goals.js";
@@ -127,7 +127,7 @@ import {
 import { face, faceOf } from "./ui/figures.js";
 import { openEditor } from "./ui/editor.js";
 import { savedLook, saveLook } from "./data/looks.js";
-import { renderEvChartSVG } from "./ui/usmap.js";
+import { renderUSMapSVG, renderEvChartSVG } from "./ui/usmap.js";
 import { runElectionNight } from "./ui/electionnight.js";
 import { shutter, playCard, playCash, playDice, playGavel, playStateWin, toggleMute } from "./ui/audio.js";
 
@@ -185,6 +185,7 @@ function menu(){
   selectBoard(false);
   edition();
   appEl.innerHTML=cover(hasSavedGame());
+  preview(appEl.querySelector(".cover"));
   const button=(id,fn)=>appEl.querySelector('#'+id)?.addEventListener('click',fn);
   button('resume',()=>{renderSetup();document.querySelector('#btn-resume-save')?.click()});
   button('custom',()=>{if(setupOptions.career||setupOptions.series||setupOptions.guided){setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};setupPlayers=soloSetup();uiState.activeSeat=0}renderSetup()});
@@ -583,6 +584,7 @@ function startGame() {
   const options=configure(structuredClone(setupOptions));
   options.tabletop??=true;
   uiState.zoom=false;
+  uiState.mapLarge=false;
   if(options.advanced){
     options.era??=2016;
     options.year=({2020:2016,2028:2024})[options.era]||options.era;
@@ -647,7 +649,7 @@ function renderGame() {
   uiState.seenCalls=gameState.calls.length;
   // Redrawing rebuilds every element, so carry over what the player had scrolled and opened
   const pane=appEl.querySelector(".sidebar-pane.active")?.className;
-  const scrolled=[".sidebar-scroll-body",".board-wrap"].map(q=>{const el=appEl.querySelector(q);return [q,el?.scrollLeft||0,el?.scrollTop||0]});
+  const scrolled=[".sidebar-scroll-body",".board-wrap",".mobile-map-card"].map(q=>{const el=appEl.querySelector(q);return [q,el?.scrollLeft||0,el?.scrollTop||0]});
   const folds=[...appEl.querySelectorAll(".stats-fold")].map(el=>el.open);
   appEl.innerHTML = renderGameShell(gameState, uiState);
   appEl.querySelectorAll(".stats-fold").forEach((el,i)=>{el.open=Boolean(folds[i])});
@@ -685,6 +687,22 @@ function renderGame() {
       showToast('NEW LEADER · '+leader.p.name+' takes first with '+leader.ev+' votes',true);
     uiState.lastLeader = leader.p.id;
   }
+  const zoomMap = appEl.querySelector('#expand-map');
+  zoomMap.onclick = () => {
+    uiState.mapLarge = !uiState.mapLarge;
+    zoomMap.setAttribute('aria-pressed', String(uiState.mapLarge));
+    zoomMap.textContent = uiState.mapLarge ? '−' : '+';
+  };
+  appEl.querySelector('#round-news')?.addEventListener('click', () => {
+    const [first,second] = getStandings(gameState);
+    const headline = first.ev === second.ev ? `Dead heat at ${first.ev} votes` :
+      `${escapeHtml(first.p.name)} ahead by ${first.ev-second.ev} votes`;
+    const reports = [gameState.round,gameState.round-1].filter(r=>r>0).map(r=>{
+      const items = gameState.logs.filter(l=>l.round===r).reverse();
+      return items.length ? `<h3>Round ${r}</h3>${items.map(l=>`<p>${escapeHtml(l.message)}</p>`).join('')}` : '';
+    });
+    showModal({title:'Campaign news',body:`<div class="masthead">The Campaign Times</div><h2>${headline}</h2>${reports.join('')}`});
+  });
   document.querySelector('#motion').onclick=()=>{
     gameState.options.speed=gameState.options.speed==='instant'?'normal':'instant';
     persist();renderGame();
@@ -1246,13 +1264,29 @@ function processPregameQueue() {
   }
 }
 
-function openHomeModal(player, offers) {
+function openHomeModal(player, offers, ready=false) {
+  const quick = gameState.options.compact;
+  const bought = offers.some(id => gameState.ownership[id].ownerId === player.id);
+  if (quick && !ready && !bought && gameState.options.guidedHints !== false) {
+    const home = stopState(getStateProperties(player.homeState)[0]);
+    const rival = gameState.players.find(p=>p.id!==player.id);
+    return showModal({
+      title: "Your first campaign stop", dismissible:false, backdropCls:"briefing",
+      body: `<div class="intro">${face(faceOf(player),player.color,78)}
+        <h2>${escapeHtml(player.name)} · ${escapeHtml(player.careerName)}</h2>
+        <p>You're running against ${escapeHtml(rival.name)}. Reach 270 electoral votes${gameState.options.electionRound?' or lead after round '+gameState.options.electionRound:''} to win.</p>
+        <strong>${home.name}</strong><p>You start with ${home.ev} electoral votes for free. Next, buy one endorsement or keep your cash for the road.</p></div>`,
+      buttons:[{label:'Skip tips',onClick:()=>{gameState.options.guidedHints=false;openHomeModal(player,offers,true)}},
+        {label:'See endorsements →',cls:'btn-primary',onClick:()=>openHomeModal(player,offers,true)}]
+    });
+  }
   showModal({
-    title: `${escapeHtml(player.name)}: Welcome Home`,
+    title: quick ? (bought ? "Endorsement secured" : "Choose an endorsement") : `${escapeHtml(player.name)}: Welcome Home`,
+    backdropCls: quick ? "briefing" : "",
     body: renderHomeBody(gameState, player, offers),
     wide: true,
     dismissible: false,
-    buttons: [{ label: "Continue →", cls: "btn-primary", onClick: processPregameQueue }],
+    buttons: [{ label: bought ? "Continue →" : "Save cash →", cls: "btn-primary", onClick: processPregameQueue }],
     onMount: (el) => {
       el.querySelectorAll("[data-offer]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -2808,8 +2842,11 @@ function openVictoryModal() {
     wide: true,
     body: `
       <div class="victory-box">
+        <div class="masthead">The Campaign Times</div>
+        <small>FINAL EDITION · ROUND ${gameState.round}</small>
         <div class="trophy">${winner ? face(faceOf(winner), winner.color, 104) : ""}<span>🏆</span></div>
         <h2>${escapeHtml(winner?.name || "")} ${winner?.name === "You" ? "Win" : "Wins"} · ${escapeHtml(summary.title)}!</h2>
+        <div class="final-tally">${standings.map(({p,ev})=>`<strong style="border-color:${p.color}">${escapeHtml(p.name)} · ${ev} EV</strong>`).join("")}</div>
         <p><strong>${howWon}</strong></p>
         <p>${winner?.careerIcon} ${winner?.careerName} • Final cash: ${formatMoney(winner?.cash || 0)} • ${gameState.round} rounds</p>
         ${lastWord||'<blockquote>“Tomorrow we get to work. Tonight we thank everyone who brought us here.”</blockquote>'}
@@ -2818,6 +2855,7 @@ function openVictoryModal() {
         ${summary.warning||''}${table(summary.series)}
         ${summary.badges.length?`<div class="ladder">${summary.badges.map(b=>`<span>★ ${escapeHtml(b)}</span>`).join("")}</div>`:""}
         ${(gameState.withdrawn||[]).map(p=>`<small>${escapeHtml(p.name)} withdrew with ${p.finalVotes} EV</small>`).join("")}
+        <div class="result-map">${renderUSMapSVG(gameState,false)}</div>
         <button class="btn btn-primary" id="save-result">Download election map ↓</button>
         ${renderEvChartSVG(gameState)}
         ${[["debatesWon","🎤 Best debater"],["tradesCompleted","🤝 Top negotiator"],["statesCaptured","🗺️ Most state captures"],["contestsWon","⚔️ Most contests won"]].map(([key,title])=>{
@@ -2850,6 +2888,11 @@ function openVictoryModal() {
       </div>
     `,
     buttons: [
+      ...(gameState.options.compact ? [{label:"Quick Play rematch",cls:"btn-primary",onClick:()=>{
+        setupPlayers=gameState.players.map(({name,isAI,careerId,personalityId,color})=>({name,isAI,careerId,personalityId,color}));
+        setupOptions={...gameState.options};
+        startGame();
+      }}] : []),
       ...(summary.next?[{label:'Career progress',cls:'btn-primary',onClick:()=>careerMenu(summary.next)}]:[]),
       ...(summary.series?.played<3?[{label:'Next heat',cls:'btn-primary',onClick:()=>{
         setupPlayers=structuredClone(summary.series.seats);

@@ -523,13 +523,15 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
 // Live Race-to-270 horizontal progress strip shown right under the header
 function renderRaceStrip(state) {
   const standings = getStandings(state);
+  // In a duel, keep the same candidate at each end through lead changes.
+  if (standings.length === 2 && standings[0].p !== state.players[0]) standings.reverse();
   const pills = standings
     .map(({ p, ev }) => {
       const pct = Math.min(100, Math.round((ev / state.targetEV) * 100));
       return `
-        <div class="race-pill" style="--p-color:${p.color}">
+        <div class="race-pill" data-score="${p.id}" style="--p-color:${p.color}">
           <span class="race-pill-head">
-            <span class="race-dot"></span>
+            ${face(faceOf(p),p.color,26)}
             <span class="race-name">${escapeHtml(p.name)}</span>
             <strong>${ev}</strong>
           </span>
@@ -539,10 +541,10 @@ function renderRaceStrip(state) {
     .join("");
   return `
     <div class="race-strip" aria-label="Electoral Vote Race to ${state.targetEV}">
-      <span class="race-target-tag">🏁 Race to ${state.targetEV} EV</span>
+      <span class="race-target-tag">Race to ${state.targetEV} EV</span>
       <div class="race-pills">${pills}</div>
       <button type="button" id="motion">${state.options.speed==='instant'?'Animate':'Skip moves'}</button>
-      <div class="national" aria-label="Electoral votes out of ${state.options.year===1960?537:538}">${standings.map(({p,ev})=>`<i style="background:${p.color};width:${ev/(state.options.year===1960?537:538)*100}%"></i>`).join('')}<b style="left:${state.targetEV/(state.options.year===1960?537:538)*100}%" title="${state.targetEV} to win"></b></div>
+      <div class="national" aria-label="Electoral votes out of ${state.options.year===1960?537:538}">${standings.map(({p,ev})=>`<i style="background:${p.color};margin-left:${standings.length===2 && p===standings[1].p?"auto":"0"};width:${ev/(state.options.year===1960?537:538)*100}%"></i>`).join('')}<b style="left:${state.targetEV/(state.options.year===1960?537:538)*100}%" title="${state.targetEV} to win"></b></div>
     </div>`;
 }
 
@@ -977,7 +979,7 @@ export function renderGameShell(state, uiState = {}) {
         </div>
       </div>
       ${renderRaceStrip(state)}
-      ${bar(state)}
+      ${state.options.compact ? `<div class="wire4 bulletin"><strong>LIVE</strong><span><i>${escapeHtml(state.logs.slice(0,3).map(l=>l.message).join("   •   "))}</i></span><button id="round-news" ${current.isAI || uiState.moving || uiState.diceRolling ? "disabled" : ""}>Round recap</button></div>` : bar(state)}
     </header>
 
     <nav class="mobile-tabs" aria-label="Campaign views">
@@ -991,9 +993,11 @@ export function renderGameShell(state, uiState = {}) {
     <main class="game-layout ${state.options.tabletop?"layout5":""}" data-mobile-tab="${mobileTab}">
       <section class="mobile-map-view">
         ${state.options.tabletop?`<div class="ticker5">${escapeHtml(state.goldText||'Choose Board for the full tabletop.')}</div><div class="hand5">${hand(current)}</div>`:""}
+        <div class="map-frame">
+        <button type="button" id="expand-map" aria-label="Zoom map" aria-pressed="${!!uiState.mapLarge}">${uiState.mapLarge?'−':'+'}</button>
         <div class="mobile-map-card">
           ${renderUSMapSVG(state, true)}
-        </div>
+        </div></div>
         ${tipSlot(state.options.tabletop?tipHTML:hintHTML)}
         ${renderMobileTrailStrip(state, current)}
         ${renderRegionBar(state)}
@@ -1359,6 +1363,15 @@ export function renderHomeBody(state, player, offers) {
         </div>`;
     })
     .join("");
+  if (state.options.compact) {
+    const owned = offers.find(id=>state.ownership[id].ownerId===player.id);
+    if (owned) return `<div class="intro"><h2>${PROPERTY_MAP[owned].name}</h2>
+      <strong>+${stopState(PROPERTY_MAP[owned]).ev} electoral votes</strong>
+      <p>You have ${formatMoney(player.cash)} left. Roll the dice on your turn to move along the trail.</p></div>`;
+    return `<p><strong>${formatMoney(player.cash)} available</strong> · ${home.ev} votes from ${home.name}</p>
+      <p>Each offer wins all listed states. EV means electoral votes. Rivals pay the charge when they land here.</p>
+      <div class="offer-list">${cards}</div>`;
+  }
   // Guided play skips the rivals screen and names them here
   const rivals = state.options.gradual ? state.players.filter((p) => getPersonality(p)) : [];
   const field = rivals.length
