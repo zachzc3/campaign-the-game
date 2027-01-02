@@ -80,6 +80,7 @@ import { aiDebateBid, holdDebate } from "./engine/debate.js";
 import { aiChooseGoal, chooseGoal, dealGoals, getGoal, swapGoal } from "./engine/goals.js";
 import { getLine, getPersonality } from "./engine/personality.js";
 import { isUnlocked } from "./engine/opening.js";
+import { characterOf } from "./ui/stage.js";
 import { cast, pieces, powers, usePower, forecast, pathToWin } from "./engine/campaign.js";
 import { tileAfter, forkAhead, getRouteOptions } from "./engine/routes.js";
 import {
@@ -134,11 +135,18 @@ const toastContainer = document.getElementById("toast-container");
 // Bots left unnamed take their personality's name when the race begins
 const newBot = (careerId) => ({ name: "", isAI: true, careerId, personalityId: "random" });
 
-const freePlayerName = (seat) => {
-  let n = seat + 1;
-  while (setupPlayers.some((p) => p.name === `Player ${n}`)) n++;
-  return `Player ${n}`;
+// The next candidate nobody is running as, with a board piece nobody has
+const nextCandidate = (isAI) => {
+  const open = ["tech_mogul", "military_leader", "public_organizer", "governor", "civil_rights"].find((id) => !setupPlayers.some((p) => p.careerId === id));
+  return { ...newBot(open), isAI, ...castAs(open, setupPlayers.length) };
 };
+const castAs = (careerId, seat) => {
+  const { name, piece } = characterOf(careerId);
+  const taken = setupPlayers.filter((_, i) => i !== seat).map((p, i) => p.piece ?? i);
+  return { careerId, name, piece: [piece, ...pieces.keys()].find((n) => !taken.includes(n)) };
+};
+// A name the player typed is kept when they switch candidates
+const isStockName = (name) => !name.trim() || name === "You" || cast.some((c) => c[0] === name);
 
 // Custom setup starts with just you. Everyone else is added there.
 const soloSetup = () => [{ name: "You", isAI: false, careerId: "senator" }];
@@ -175,7 +183,7 @@ function menu(){
   appEl.innerHTML=cover(hasSavedGame());
   const button=(id,fn)=>appEl.querySelector('#'+id)?.addEventListener('click',fn);
   button('resume',()=>{renderSetup();document.querySelector('#btn-resume-save')?.click()});
-  button('custom',()=>{if(setupOptions.career||setupOptions.series||setupOptions.guided){setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};setupPlayers=soloSetup()}renderSetup()});
+  button('custom',()=>{if(setupOptions.career||setupOptions.series||setupOptions.guided){setupOptions={...DEFAULT_OPTIONS,advanced:true,format:'classic'};setupPlayers=soloSetup();uiState.activeSeat=0}renderSetup()});
   button('quick',()=>guidedCampaign('',true));
   button('daily',()=>guidedCampaign('daily-'+new Date().toISOString().slice(0,10)));
   button('learn',()=>lesson(0));
@@ -305,7 +313,9 @@ function renderSetup() {
       savedMeta = { round: saved.round, players: saved.players.length, targetEV: saved.targetEV };
     }
   }
+  uiState.activeSeat = Math.min(uiState.activeSeat || 0, setupPlayers.length - 1);
   appEl.innerHTML = renderSetupScreen(setupPlayers, setupOptions, savedMeta, uiState);
+  uiState.justPicked = null;
 
   document.querySelector('#homeMenu').onclick=menu;
   document.querySelector('#board5').onchange=ev=>{setupOptions.tabletop=ev.target.value==='table';renderSetup()};
@@ -323,7 +333,7 @@ function renderSetup() {
   const format=document.querySelector('#format');
   if(format)format.onchange=e=>{
     setupOptions.format=e.target.value;
-    if(e.target.value==='king')while(setupPlayers.length<4)setupPlayers.push(newBot('governor'));
+    if(e.target.value==='king')while(setupPlayers.length<4)setupPlayers.push(nextCandidate(true));
     renderSetup();
   };
   const era=document.querySelector('#era');
@@ -359,20 +369,20 @@ function renderSetup() {
 
   appEl.querySelectorAll("[data-add-player]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const seat = setupPlayers.length;
-      const unused = (list, taken) => list.find((x) => !taken.includes(x));
-      const careerId = unused(["tech_mogul", "military_leader", "public_organizer", "senator"], setupPlayers.map((p) => p.careerId));
-      const piece = unused([0, 1, 2, 3], setupPlayers.map((p, i) => p.piece ?? i));
-      setupPlayers.push({ ...(btn.dataset.addPlayer === "ai" ? newBot(careerId) : { name: freePlayerName(seat), isAI: false, careerId }), piece });
+      setupPlayers.push(nextCandidate(btn.dataset.addPlayer === "ai"));
+      uiState.activeSeat = setupPlayers.length - 1;
+      uiState.justPicked = setupPlayers.at(-1).careerId;
       renderSetup();
-      appEl.querySelector(`[data-setup-type="${seat}"]`).focus({ preventScroll: true });
+      appEl.querySelector(`[data-seat-pick="${uiState.activeSeat}"]`).focus({ preventScroll: true });
     });
   });
   appEl.querySelectorAll("[data-remove-player]").forEach((btn) => {
     btn.addEventListener("click", () => {
       // Everyone after this seat moves up one, so pin the pieces they were shown with
       setupPlayers.forEach((p, i) => (p.piece ??= i));
-      setupPlayers.splice(Number(btn.dataset.removePlayer), 1);
+      const gone = Number(btn.dataset.removePlayer);
+      setupPlayers.splice(gone, 1);
+      if (uiState.activeSeat >= gone) uiState.activeSeat--;
       renderSetup();
       appEl.querySelector("[data-add-player]").focus({ preventScroll: true });
     });
@@ -423,30 +433,40 @@ function renderSetup() {
     uiState.advancedOpen = e.target.open;
   });
 
-  appEl.querySelectorAll("[data-character]").forEach(sel => sel.onchange = () => {
-    const candidate = setupPlayers[sel.dataset.character];
-    if (sel.value === "") candidate.name = "";
-    else {
-      const [name, careerId, piece] = cast[sel.value];
-      Object.assign(candidate, {name, careerId, piece});
-    }
+  const chooseSeat = (seat, focus) => {
+    uiState.activeSeat = seat;
     renderSetup();
+    appEl.querySelector(focus).focus({ preventScroll: true });
+  };
+  appEl.querySelectorAll("[data-seat-pick]").forEach((btn) => {
+    btn.addEventListener("click", () => chooseSeat(Number(btn.dataset.seatPick), `[data-seat-pick="${btn.dataset.seatPick}"]`));
+  });
+  appEl.querySelectorAll("[data-pick-career]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const careerId = btn.dataset.pickCareer;
+      const seat = uiState.activeSeat;
+      const holder = setupPlayers.findIndex((p) => p.careerId === careerId);
+      // Someone already runs as this candidate, so switch to their seat instead
+      if (holder >= 0 && setupPlayers[seat].careerId !== careerId) return chooseSeat(holder, `[data-pick-career="${careerId}"]`);
+      const player = setupPlayers[seat];
+      const { name, ...rest } = castAs(careerId, seat);
+      Object.assign(player, rest, isStockName(player.name) ? { name } : {});
+      uiState.justPicked = careerId;
+      chooseSeat(seat, `[data-pick-career="${careerId}"]`);
+    });
   });
   appEl.querySelectorAll("[data-setup-name]").forEach((inp) => {
     inp.addEventListener("input", () => {
       setupPlayers[Number(inp.dataset.setupName)].name = inp.value;
-      const character = appEl.querySelector(`[data-character="${inp.dataset.setupName}"]`);
-      if (character) character.value = "";
+      appEl.querySelector(`[data-seat-pick="${inp.dataset.setupName}"] b`).textContent = inp.value || inp.placeholder;
     });
   });
   appEl.querySelectorAll("[data-setup-type]").forEach((sel) => {
     sel.addEventListener("change", () => {
       const p = setupPlayers[Number(sel.dataset.setupType)];
       p.isAI = sel.value === "ai";
-      if (p.isAI) {
-        p.personalityId ||= "random";
-        if (/^(You|Player \d+)$/.test(p.name)) p.name = ""; // let the bot use its own name
-      } else if (!p.name) p.name = freePlayerName(Number(sel.dataset.setupType));
+      if (p.isAI) p.personalityId ||= "random";
+      if (!p.name.trim() || (p.isAI && p.name === "You")) p.name = characterOf(p.careerId).name;
       renderSetup();
     });
   });
@@ -456,13 +476,6 @@ function renderSetup() {
       renderSetup();
     });
   });
-  appEl.querySelectorAll("[data-setup-career]").forEach((sel) => {
-    sel.addEventListener("change", () => {
-      setupPlayers[Number(sel.dataset.setupCareer)].careerId = sel.value;
-      renderSetup();
-    });
-  });
-
   document.getElementById("opt-mode")?.addEventListener("change", (e) => {
     uiState.activePreset = "";
     setupOptions.openNation = false;
@@ -541,8 +554,8 @@ function startGame() {
   if(options.advanced){
     options.era??=2016;
     options.year=({2020:2016,2028:2024})[options.era]||options.era;
-    if(options.era===1992&&setupPlayers.length<3)setupPlayers.push(newBot('governor'));
-    if(options.format==='king')while(setupPlayers.length<4)setupPlayers.push(newBot('governor'));
+    if(options.era===1992&&setupPlayers.length<3)setupPlayers.push(nextCandidate(true));
+    if(options.format==='king')while(setupPlayers.length<4)setupPlayers.push(nextCandidate(true));
     if(['cup','marathon'].includes(options.format))options.series??={played:0,table:{},seats:structuredClone(setupPlayers)};
   }
   edition(options.year);

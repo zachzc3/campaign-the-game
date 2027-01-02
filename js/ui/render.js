@@ -12,6 +12,7 @@ import { PROPERTIES, PROPERTY_MAP, PROPERTY_SETS, getSetProperties, getStateProp
 import { REGIONS } from "../data/regions.js";
 import { STATES } from "../data/states.js";
 import { cast, pieces, powers, forecast } from "../engine/campaign.js";
+import { renderStage } from "./stage.js";
 import { CAREERS, MATE_HOME_BONUS, MATE_MAP, NETWORKING_UPGRADE_COST } from "../data/careers.js";
 import { GOAL_APPROVAL, GOAL_MAP, GOAL_SWAP_COST } from "../data/goals.js";
 import { NEWS_MAP } from "../data/news.js";
@@ -330,53 +331,6 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
   const fixedField = setupOptions.advanced && setupOptions.format === "king"; // that format always has four
   const activePreset = uiState.activePreset || "";
   const advancedOpen = Boolean(uiState.advancedOpen);
-  const playerCards = setupPlayers
-    .map((p, idx) => {
-      const color = PLAYER_COLORS[idx];
-      const career = CAREERS.find((c) => c.id === p.careerId) || CAREERS[0];
-      return `
-        <div class="setup-player" style="--player-color: ${color.hex}">
-          <div class="setup-player-head">
-            <span>Candidate ${idx + 1}</span>
-            <span class="setup-player-tag"><span style="color:${color.hex}">● ${color.name}</span>${
-              idx && !fixedField ? `<button type="button" class="remove-player" data-remove-player="${idx}" aria-label="Remove candidate ${idx + 1}" title="Remove">×</button>` : ""
-            }</span>
-          </div>
-          ${p.isAI ? "" : `<select data-character="${idx}" aria-label="Choose a character">
-            <option value="">Custom candidate</option>
-            ${cast.map(([name,careerId,piece],i) => `<option value="${i}" ${p.name===name && p.careerId===careerId ? "selected":""}>${pieces[piece][0]} ${name} · ${CAREERS.find(c=>c.id===careerId).name}</option>`).join("")}
-          </select>`}
-          <input type="text" data-setup-name="${idx}" value="${escapeHtml(p.name)}" placeholder="${p.isAI ? PERSONALITY_MAP[p.personalityId]?.name || "Mystery rival" : "Candidate Name"}" maxlength="22" />
-          <div class="setup-player-row">
-            <select data-setup-type="${idx}" aria-label="Player type">
-              <option value="human" ${!p.isAI ? "selected" : ""}>👤 Human</option>
-              <option value="ai" ${p.isAI ? "selected" : ""}>🤖 AI Rival</option>
-            </select>
-            ${
-              p.isAI
-                ? `<select data-setup-personality="${idx}" aria-label="Personality">
-              <option value="random">🎲 Surprise me</option>
-              ${PERSONALITIES.map((x) => `<option value="${x.id}" ${x.id === p.personalityId ? "selected" : ""}>${x.icon} ${x.title}</option>`).join("")}
-            </select>`
-                : ""
-            }
-          </div>
-          <div class="piece-label">Board piece · ${pieces[p.piece ?? idx][1]}</div>
-          <div class="piece-picker">${pieces.map(([icon,name],i) => `<button type="button" data-piece="${i}" data-seat="${idx}" aria-label="${name}" title="${name}" aria-pressed="${i === (p.piece ?? idx)}">${icon}</button>`).join("")}</div>
-          <div class="piece-label">Candidate career</div>
-          <select data-setup-career="${idx}" aria-label="Candidate career">
-            ${CAREERS.map(
-              (c) => `<option value="${c.id}" ${c.id === p.careerId ? "selected" : ""}>${c.icon} ${c.name}</option>`
-            ).join("")}
-          </select>
-          <div class="career-preview">${career.summary}</div>
-          <div class="career-preview"><b>${powers[career.id][0]}</b> · ${powers[career.id][1]} every five rounds</div>
-          ${p.isAI ? `<div class="career-preview">${PERSONALITY_MAP[p.personalityId]?.summary || "You'll meet this rival when the race begins."}</div>` : ""}
-        </div>
-      `;
-    })
-    .join("");
-
   const resumeHTML = savedMeta
     ? `
       <div class="resume-banner">
@@ -546,18 +500,7 @@ export function renderSetupScreen(setupPlayers, setupOptions, savedMeta = null, 
           </div>
         </details>
 
-        <div class="players-grid">${playerCards}${
-          count < PLAYER_COLORS.length
-            ? `<div class="add-player">
-                <strong>＋ Add a player</strong>
-                <div class="add-player-choices">
-                  <button type="button" class="btn btn-navy" data-add-player="human">👤 Human</button>
-                  <button type="button" class="btn btn-navy" data-add-player="ai">🤖 AI rival</button>
-                </div>
-                <small>${count === 1 ? "Add at least one opponent to start." : `${count} of ${PLAYER_COLORS.length} seats filled`}</small>
-              </div>`
-            : ""
-        }</div>
+        ${renderStage(setupPlayers, uiState, fixedField)}
 
         <div class="start-bar">
           <button class="btn btn-primary btn-lg" id="btn-start-game" ${count < 2 ? 'disabled title="Add at least one opponent first"' : ""}>Launch Campaign →</button>
